@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ToastContainer, toast } from 'react-toastify';
 import { createCustomer, createCustomerPayment, getCustomerDetail, listCustomers, removeCustomer } from './services/customers.api';
 import { printSaleTicket } from '../scanner/services/scanner.print';
-import { printSaleTicketByQz } from '../scanner/services/scanner.qzPrint';
+import { openCashDrawerByQz, printSaleTicketByQz } from '../scanner/services/scanner.qzPrint';
 import CustomerDeleteModal from './CustomerDeleteModal';
 import CustomerPaymentConfirmModal from './CustomerPaymentConfirmModal';
 import {
@@ -284,6 +284,18 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
       await loadCustomerDetail(selectedCustomerId);
       setIsPaymentConfirmOpen(false);
       toast.success('Pago de cuenta registrado.');
+
+      // Con tarjeta no entra efectivo: no tiene sentido abrir el cajon.
+      if (paymentMethod === 'efectivo') {
+        try {
+          await openCashDrawerByQz();
+        } catch (drawerError) {
+          toast.warn(`No se pudo abrir el cajon: ${drawerError?.message || 'Error de QZ.'}`, {
+            toastId: `customer-payment-drawer-fail-${Date.now()}`,
+            autoClose: 2600
+          });
+        }
+      }
 
       const payment = paymentResult?.payment;
       if (Array.isArray(payment?.coveredItems) && payment.coveredItems.length) {
