@@ -81,9 +81,17 @@ function buildRawTicket(ticket = {}) {
   });
 
   lines.push(`${divider()}\n`);
-  lines.push(`${padLine('TOTAL', `$${money(ticket.total)}`)}\n`);
+  const pointsUsed = Number(ticket.pointsUsed || 0);
+  const pointsEarned = Number(ticket.pointsEarned || 0);
+  if (pointsUsed > 0) {
+    lines.push(`${padLine('Puntos usados', `-$${money(pointsUsed)}`)}\n`);
+  }
+  lines.push(`${padLine('TOTAL', `$${money(Number(ticket.total || 0) - pointsUsed)}`)}\n`);
   lines.push(`${divider()}\n`);
   lines.push('\x1B\x61\x01');
+  if (pointsEarned > 0) {
+    lines.push(`Ganaste ${Math.round(pointsEarned)} puntos\n`);
+  }
   lines.push('Gracias por su compra\n');
   lines.push('\n\n\n');
   lines.push('\x1D\x56\x41\x00');

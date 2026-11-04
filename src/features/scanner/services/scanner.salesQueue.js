@@ -32,11 +32,14 @@ function sanitizeSalePayload(payload = {}) {
     ? 'tarjeta'
     : rawPaymentMethod;
 
+  const pointsToUse = Number(payload.pointsToUse || 0);
+
   return {
     externalId: String(payload.externalId || payload.id || '').trim(),
     userId: payload.userId ?? null,
     customerId: payload.customerId ?? null,
     paymentMethod: paymentMethod || 'efectivo',
+    pointsToUse: Number.isFinite(pointsToUse) && pointsToUse > 0 ? pointsToUse : 0,
     notes: payload.notes ?? null,
     items: rawItems.map(sanitizeSaleItemForTransport)
   };

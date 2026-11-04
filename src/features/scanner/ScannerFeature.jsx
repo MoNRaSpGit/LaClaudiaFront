@@ -573,7 +573,13 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
       try {
         await printSaleTicketByQz(ticketPayload);
         // Con tarjeta o a cuenta no entra/sale efectivo: no tiene sentido abrir el cajon.
-        if (chargeOptions?.paymentMethod !== 'tarjeta' && chargeOptions?.paymentMethod !== 'cuenta') {
+        // Tampoco si los puntos ya cubrieron toda la compra (no entro plata real).
+        const remainingAfterPoints = Number(result.ticket?.total || 0) - Number(result.ticket?.pointsUsed || 0);
+        if (
+          chargeOptions?.paymentMethod !== 'tarjeta'
+          && chargeOptions?.paymentMethod !== 'cuenta'
+          && remainingAfterPoints > 0
+        ) {
           try {
             await openCashDrawerByQz();
           } catch (drawerError) {
@@ -748,6 +754,9 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
                             <span>Efectivo {Number(activeShiftPaymentSummary.efectivo || 0).toFixed(2)}</span>
                             <span>Tarjeta {Number(activeShiftPaymentSummary.tarjeta || 0).toFixed(2)}</span>
                             <span>Credito {Number(activeShiftPaymentSummary.credito || 0).toFixed(2)}</span>
+                            {Number(activeShiftPaymentSummary.puntos || 0) > 0 ? (
+                              <span>Puntos {Number(activeShiftPaymentSummary.puntos || 0).toFixed(2)}</span>
+                            ) : null}
                           </div>
                         </>
                       ) : null}

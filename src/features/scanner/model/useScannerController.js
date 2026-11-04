@@ -278,11 +278,21 @@ export function useScannerController({ currentUser } = {}) {
     const customerId = Number.isInteger(normalizedCustomerId) && normalizedCustomerId > 0
       ? normalizedCustomerId
       : null;
+    const normalizedPointsToUse = Number(chargeOptions.pointsToUse);
+    const pointsToUse = customerId && Number.isInteger(normalizedPointsToUse) && normalizedPointsToUse > 0
+      ? normalizedPointsToUse
+      : 0;
+    const saleTotal = snapshotItems.reduce((sum, item) => sum + Number(item.precio_venta || 0) * Number(item.quantity || 1), 0);
+    // Mismo redondeo que el backend (total/100, 0.5 para arriba) solo para
+    // poder mostrar una estimacion en el ticket impreso de inmediato - el
+    // saldo real de puntos lo termina de fijar el backend al sincronizar.
+    const estimatedPointsEarned = customerId ? Math.round((saleTotal - pointsToUse) / 100) : 0;
     const payload = {
       externalId,
       userId: currentUser?.id || null,
       paymentMethod,
-      customerId: paymentMethod === 'cuenta' ? customerId : null,
+      customerId,
+      pointsToUse,
       shiftId: shiftSnapshot.shiftState.activeShift.id,
       items: snapshotItems.map((item) => ({
         id: item.id,
@@ -308,10 +318,12 @@ export function useScannerController({ currentUser } = {}) {
         chargedAtIso,
         operatorName: currentUser?.display_name || currentUser?.username || 'Operario',
         paymentMethod,
-        customerId: paymentMethod === 'cuenta' ? customerId : null,
+        customerId,
+        pointsUsed: pointsToUse,
+        pointsEarned: estimatedPointsEarned,
         shiftId: shiftSnapshot.shiftState.activeShift.id,
         items: snapshotItems,
-        total: snapshotItems.reduce((sum, item) => sum + Number(item.precio_venta || 0) * Number(item.quantity || 1), 0)
+        total: saleTotal
       }
     };
   }

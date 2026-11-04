@@ -416,6 +416,12 @@ function PanelControlFeature({ currentUser, onUnauthorized }) {
                   <span>Crédito</span>
                   <strong>{moneyNoDecimals(shift.paymentSummary?.credito || 0)}</strong>
                 </div>
+                {shift.paymentSummary?.puntos > 0 ? (
+                  <div className="panel-shift-breakdown-row">
+                    <span>Puntos</span>
+                    <strong>{moneyNoDecimals(shift.paymentSummary.puntos)}</strong>
+                  </div>
+                ) : null}
                 <div className="panel-shift-breakdown-row panel-shift-breakdown-row-highlight">
                   <span>Caja actual</span>
                   <strong>{moneyNoDecimals(shift.cashCurrentTotal ?? shift.cashTotal ?? 0)}</strong>

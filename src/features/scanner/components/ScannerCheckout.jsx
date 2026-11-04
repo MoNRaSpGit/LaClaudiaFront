@@ -19,6 +19,7 @@ function ScannerCheckout({
   const [confirmOpenedAt, setConfirmOpenedAt] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState('efectivo');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [pointsToUseInput, setPointsToUseInput] = useState('');
   const [cashReceivedInput, setCashReceivedInput] = useState('');
   const lastHandledOpenSignalRef = useRef(0);
   const lastHandledConfirmSignalRef = useRef(0);
@@ -26,13 +27,27 @@ function ScannerCheckout({
   const isCashPayment = paymentMethod === 'efectivo';
   const isMissingCustomer = isAccountPayment && !selectedCustomerId;
   const totalAmount = Number(total || 0);
+
+  const selectedCustomer = selectedCustomerId
+    ? customerOptions.find((customer) => String(customer.id) === String(selectedCustomerId))
+    : null;
+  const availablePoints = Math.max(0, Math.floor(Number(selectedCustomer?.loyaltyPointsBalance || 0)));
+  const maxPointsUsable = Math.min(availablePoints, Math.floor(totalAmount));
+  const parsedPointsToUse = pointsToUseInput.trim() === '' ? 0 : Number.parseInt(pointsToUseInput, 10);
+  const pointsToUse = selectedCustomer && Number.isFinite(parsedPointsToUse)
+    ? Math.min(Math.max(0, parsedPointsToUse), maxPointsUsable)
+    : 0;
+  const isPointsOverLimit = selectedCustomer && Number.isFinite(parsedPointsToUse) && parsedPointsToUse > maxPointsUsable;
+  const remainingAfterPoints = Number((totalAmount - pointsToUse).toFixed(2));
+  const isFullyCoveredByPoints = remainingAfterPoints <= 0 && pointsToUse > 0;
+
   const parsedCashReceived = cashReceivedInput.trim() === ''
     ? null
     : Number(String(cashReceivedInput).replace(',', '.'));
   const hasValidCashReceived = parsedCashReceived !== null && Number.isFinite(parsedCashReceived);
-  const changeDue = hasValidCashReceived ? Number((parsedCashReceived - totalAmount).toFixed(2)) : null;
-  const isCashMissing = isCashPayment && !hasValidCashReceived;
-  const isCashInsufficient = isCashPayment && hasValidCashReceived && changeDue < 0;
+  const changeDue = hasValidCashReceived ? Number((parsedCashReceived - remainingAfterPoints).toFixed(2)) : null;
+  const isCashMissing = isCashPayment && !isFullyCoveredByPoints && !hasValidCashReceived;
+  const isCashInsufficient = isCashPayment && !isFullyCoveredByPoints && hasValidCashReceived && changeDue < 0;
   const paymentMethodOptions = [
     { value: 'efectivo', label: 'Efectivo', className: 'scanner-payment-method-btn-cash' },
     { value: 'tarjeta', label: 'Tarjeta', className: 'scanner-payment-method-btn-card' },
@@ -40,22 +55,24 @@ function ScannerCheckout({
   ];
 
   const handleConfirm = useCallback(async () => {
-    if (isSubmitting || isChargeBlocked || isMissingCustomer || isCashMissing || isCashInsufficient) {
+    if (isSubmitting || isChargeBlocked || isMissingCustomer || isCashMissing || isCashInsufficient || isPointsOverLimit) {
       return;
     }
     setIsSubmitting(true);
     const ok = await onCharge({
       paymentMethod,
-      customerId: isAccountPayment ? Number(selectedCustomerId) : null
+      customerId: selectedCustomerId ? Number(selectedCustomerId) : null,
+      pointsToUse
     });
     setIsSubmitting(false);
     if (ok) {
       setIsConfirmOpen(false);
       setPaymentMethod('efectivo');
       setSelectedCustomerId('');
+      setPointsToUseInput('');
       setCashReceivedInput('');
     }
-  }, [isAccountPayment, isCashInsufficient, isCashMissing, isChargeBlocked, isMissingCustomer, isSubmitting, onCharge, paymentMethod, selectedCustomerId]);
+  }, [isChargeBlocked, isCashInsufficient, isCashMissing, isMissingCustomer, isPointsOverLimit, isSubmitting, onCharge, paymentMethod, pointsToUse, selectedCustomerId]);
 
   useEffect(() => {
     if (openConfirmSignal <= 0) {
@@ -161,6 +178,66 @@ function ScannerCheckout({
             <p className="h3 mb-4">${Number(total || 0).toFixed(2)}</p>
 
             <div className="mb-4">
+              <label className="form-label fw-semibold" htmlFor="scanner-account-customer">
+                Cliente {isAccountPayment ? '' : '(opcional)'}
+              </label>
+              <select
+                id="scanner-account-customer"
+                className="form-select scanner-customer-select"
+                value={selectedCustomerId}
+                onChange={(event) => {
+                  setSelectedCustomerId(event.target.value);
+                  setPointsToUseInput('');
+                }}
+                disabled={isSubmitting}
+              >
+                <option value="">{isAccountPayment ? 'Seleccionar cliente' : 'Sin cliente'}</option>
+                {customerOptions.map((customer) => (
+                  <option key={customer.id} value={customer.id}>
+                    {customer.name}
+                    {customer.debtTotal > 0 ? ` - Debe $${Number(customer.debtTotal || 0).toFixed(2)}` : ''}
+                    {customer.loyaltyPointsBalance > 0 ? ` - ${customer.loyaltyPointsBalance} puntos` : ''}
+                  </option>
+                ))}
+              </select>
+              {isMissingCustomer ? (
+                <p className="scanner-inline-error mt-2">Selecciona un cliente para cargar la venta en cuenta.</p>
+              ) : null}
+              {isAccountPayment && !customerOptions.length ? (
+                <p className="scanner-sync-hint mt-2 mb-0">No hay clientes cargados todavia.</p>
+              ) : null}
+            </div>
+
+            {selectedCustomer && availablePoints > 0 ? (
+              <div className="mb-4">
+                <label className="form-label fw-semibold" htmlFor="scanner-points-to-use">
+                  Usar puntos (tiene {availablePoints})
+                </label>
+                <input
+                  id="scanner-points-to-use"
+                  type="number"
+                  min="0"
+                  max={maxPointsUsable}
+                  step="1"
+                  inputMode="numeric"
+                  className="form-control"
+                  placeholder="0"
+                  value={pointsToUseInput}
+                  disabled={isSubmitting}
+                  onChange={(event) => setPointsToUseInput(event.target.value)}
+                  autoComplete="off"
+                />
+                {isPointsOverLimit ? (
+                  <p className="scanner-inline-error mt-2">Maximo {maxPointsUsable} puntos para esta compra.</p>
+                ) : pointsToUse > 0 ? (
+                  <p className="mb-0 mt-2">
+                    Descuento de ${pointsToUse.toFixed(2)}. {isFullyCoveredByPoints ? 'Cubre toda la compra.' : `Resta cobrar $${remainingAfterPoints.toFixed(2)}.`}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="mb-4">
               <p className="mb-2 text-muted">Medio de cobro</p>
               <div className="scanner-payment-method-grid">
                 {paymentMethodOptions.map((option) => (
@@ -175,13 +252,7 @@ function ScannerCheckout({
                       value={option.value}
                       checked={paymentMethod === option.value}
                       disabled={isSubmitting || option.disabled}
-                      onChange={(event) => {
-                        const nextValue = event.target.value;
-                        setPaymentMethod(nextValue);
-                        if (nextValue !== 'cuenta') {
-                          setSelectedCustomerId('');
-                        }
-                      }}
+                      onChange={(event) => setPaymentMethod(event.target.value)}
                     />
                     <span className="scanner-payment-method-label">{option.label}</span>
                   </label>
@@ -194,7 +265,7 @@ function ScannerCheckout({
               ) : null}
             </div>
 
-            {isCashPayment ? (
+            {isCashPayment && !isFullyCoveredByPoints ? (
               <div className="mb-4">
                 <label className="form-label fw-semibold" htmlFor="scanner-cash-received">
                   Paga con
@@ -206,7 +277,7 @@ function ScannerCheckout({
                   step="0.01"
                   inputMode="decimal"
                   className="form-control"
-                  placeholder={`Ej: ${Math.ceil(totalAmount / 100) * 100 || 100}`}
+                  placeholder={`Ej: ${Math.ceil(remainingAfterPoints / 100) * 100 || 100}`}
                   value={cashReceivedInput}
                   disabled={isSubmitting}
                   onChange={(event) => setCashReceivedInput(event.target.value)}
@@ -223,32 +294,8 @@ function ScannerCheckout({
               </div>
             ) : null}
 
-            {isAccountPayment ? (
-              <div className="mb-4">
-                <label className="form-label fw-semibold" htmlFor="scanner-account-customer">
-                  Cliente
-                </label>
-                <select
-                  id="scanner-account-customer"
-                  className="form-select scanner-customer-select"
-                  value={selectedCustomerId}
-                  onChange={(event) => setSelectedCustomerId(event.target.value)}
-                  disabled={isSubmitting}
-                >
-                  <option value="">Seleccionar cliente</option>
-                  {customerOptions.map((customer) => (
-                    <option key={customer.id} value={customer.id}>
-                      {customer.name}{customer.debtTotal > 0 ? ` - Debe $${Number(customer.debtTotal || 0).toFixed(2)}` : ''}
-                    </option>
-                  ))}
-                </select>
-                {isMissingCustomer ? (
-                  <p className="scanner-inline-error mt-2">Selecciona un cliente para cargar la venta en cuenta.</p>
-                ) : null}
-                {!customerOptions.length ? (
-                  <p className="scanner-sync-hint mt-2 mb-0">No hay clientes cargados todavia.</p>
-                ) : null}
-              </div>
+            {isCashPayment && isFullyCoveredByPoints ? (
+              <p className="scanner-sync-hint mb-4">Cubierto completamente con puntos, no entra efectivo.</p>
             ) : null}
 
             <div className="d-flex gap-2">
@@ -259,6 +306,7 @@ function ScannerCheckout({
                   setIsConfirmOpen(false);
                   setPaymentMethod('efectivo');
                   setSelectedCustomerId('');
+                  setPointsToUseInput('');
                 }}
                 disabled={isSubmitting}
               >
@@ -267,7 +315,7 @@ function ScannerCheckout({
               <button
                 type="button"
                 className="btn btn-dark w-50"
-                disabled={isSubmitting || isChargeBlocked || isMissingCustomer || isCashMissing || isCashInsufficient}
+                disabled={isSubmitting || isChargeBlocked || isMissingCustomer || isCashMissing || isCashInsufficient || isPointsOverLimit}
                 onClick={handleConfirm}
               >
                 {isSubmitting ? 'Confirmando...' : 'Confirmar'}

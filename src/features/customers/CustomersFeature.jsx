@@ -541,6 +541,9 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
                       >
                         <span className="customers-list-name">{customer.name}</span>
                         <span className="customers-list-meta">Deuda {formatMoney(customer.debtTotal)}</span>
+                        {customer.loyaltyPointsBalance > 0 ? (
+                          <span className="customers-list-meta">{customer.loyaltyPointsBalance} puntos</span>
+                        ) : null}
                       </button>
                       {isAdmin ? (
                         <button
@@ -579,6 +582,10 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
                     </div>
                     <span className="customers-detail-debt">{formatMoney(selectedCustomerDetail.customer.debtTotal)}</span>
                   </div>
+
+                  <p className="text-muted mb-3">
+                    Puntos acumulados: <strong>{Number(selectedCustomerDetail.customer.loyaltyPointsBalance || 0)}</strong>
+                  </p>
 
                   <div className="d-grid gap-2 mb-3">
                     <button
