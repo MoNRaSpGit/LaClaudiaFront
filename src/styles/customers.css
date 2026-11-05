@@ -30,6 +30,35 @@
   font-weight: 800;
 }
 
+.customers-tabs {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.customers-tab-btn {
+  flex: 1;
+  border: 1px solid #d8dde3;
+  background: #f8f9fa;
+  color: #495057;
+  border-radius: 10px;
+  padding: 0.5rem 0.6rem;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.customers-tab-btn-active {
+  background: #111827;
+  border-color: #111827;
+  color: #fff;
+}
+
+.customers-tab-count {
+  opacity: 0.7;
+  font-weight: 600;
+  margin-left: 0.2rem;
+}
+
 .customers-list {
   display: grid;
   gap: 0.7rem;

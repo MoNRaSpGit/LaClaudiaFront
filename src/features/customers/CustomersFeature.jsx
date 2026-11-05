@@ -77,6 +77,7 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
     allowsAccountSales: false
   });
   const [isTogglingAccountFlag, setIsTogglingAccountFlag] = useState(false);
+  const [customersListTab, setCustomersListTab] = useState('cuenta');
 
   useEffect(() => {
     onUnauthorizedRef.current = onUnauthorized;
@@ -244,6 +245,13 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
       setIsSaving(false);
     }
   }
+
+  // Dos listas separadas para no mezclar clientes de cuenta corriente con
+  // clientes que solo acumulan/gastan puntos (todo cliente de cuenta
+  // corriente es tambien cliente de puntos, pero no al reves).
+  const accountCustomers = customers.filter((customer) => customer.allowsAccountSales);
+  const pointsOnlyCustomers = customers.filter((customer) => !customer.allowsAccountSales);
+  const visibleTabCustomers = customersListTab === 'cuenta' ? accountCustomers : pointsOnlyCustomers;
 
   const accountSales = Array.isArray(selectedCustomerDetail?.accountSales) ? selectedCustomerDetail.accountSales : [];
   const accountPayments = Array.isArray(selectedCustomerDetail?.accountPayments) ? selectedCustomerDetail.accountPayments : [];
@@ -570,20 +578,41 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <div>
                   <p className="customers-kicker mb-1">Listado</p>
-                  <h2 className="h4 mb-0">Cuenta corriente</h2>
+                  <h2 className="h4 mb-0">Clientes</h2>
                 </div>
-                <span className="customers-count-badge">{customers.length}</span>
+                <span className="customers-count-badge">{visibleTabCustomers.length}</span>
+              </div>
+
+              <div className="customers-tabs mb-3">
+                <button
+                  type="button"
+                  className={`customers-tab-btn ${customersListTab === 'cuenta' ? 'customers-tab-btn-active' : ''}`}
+                  onClick={() => setCustomersListTab('cuenta')}
+                >
+                  Cuenta corriente <span className="customers-tab-count">{accountCustomers.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`customers-tab-btn ${customersListTab === 'puntos' ? 'customers-tab-btn-active' : ''}`}
+                  onClick={() => setCustomersListTab('puntos')}
+                >
+                  Clientes puntos <span className="customers-tab-count">{pointsOnlyCustomers.length}</span>
+                </button>
               </div>
 
               {isLoading ? (
                 <p className="text-muted mb-0">Cargando clientes...</p>
               ) : isCustomerRoutesUnavailable ? (
                 <p className="text-muted mb-0">Clientes no disponible en este backend todavia.</p>
-              ) : customers.length === 0 ? (
-                <p className="text-muted mb-0">Todavia no hay clientes cargados.</p>
+              ) : visibleTabCustomers.length === 0 ? (
+                <p className="text-muted mb-0">
+                  {customersListTab === 'cuenta'
+                    ? 'Todavia no hay clientes de cuenta corriente.'
+                    : 'Todavia no hay clientes de solo puntos.'}
+                </p>
               ) : (
                 <div className="customers-list">
-                  {customers.map((customer) => (
+                  {visibleTabCustomers.map((customer) => (
                     <div
                       key={customer.id}
                       className={`customers-list-item-shell ${selectedCustomerId === customer.id ? 'customers-list-item-shell-active' : ''}`}

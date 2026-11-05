@@ -19,10 +19,13 @@ function ScannerCheckout({
   const [confirmOpenedAt, setConfirmOpenedAt] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState('efectivo');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [customerSearchInput, setCustomerSearchInput] = useState('');
+  const [isCustomerListOpen, setIsCustomerListOpen] = useState(false);
   const [pointsToUseInput, setPointsToUseInput] = useState('');
   const [cashReceivedInput, setCashReceivedInput] = useState('');
   const lastHandledOpenSignalRef = useRef(0);
   const lastHandledConfirmSignalRef = useRef(0);
+  const customerFieldRef = useRef(null);
   const isAccountPayment = paymentMethod === 'cuenta';
   const isCashPayment = paymentMethod === 'efectivo';
   const isMissingCustomer = isAccountPayment && !selectedCustomerId;
@@ -33,6 +36,16 @@ function ScannerCheckout({
   const visibleCustomerOptions = isAccountPayment
     ? customerOptions.filter((customer) => customer.allowsAccountSales)
     : customerOptions;
+
+  // Busqueda por nombre o cedula para no tener que scrollear la lista entera.
+  const customerSearchTerm = customerSearchInput.trim().toLowerCase();
+  const filteredCustomerOptions = customerSearchTerm
+    ? visibleCustomerOptions.filter((customer) => {
+      const name = String(customer.name || '').toLowerCase();
+      const cedula = String(customer.cedula || '').toLowerCase();
+      return name.includes(customerSearchTerm) || cedula.includes(customerSearchTerm);
+    })
+    : visibleCustomerOptions;
 
   const selectedCustomer = selectedCustomerId
     ? customerOptions.find((customer) => String(customer.id) === String(selectedCustomerId))
@@ -75,10 +88,24 @@ function ScannerCheckout({
       setIsConfirmOpen(false);
       setPaymentMethod('efectivo');
       setSelectedCustomerId('');
+      setCustomerSearchInput('');
       setPointsToUseInput('');
       setCashReceivedInput('');
     }
   }, [isChargeBlocked, isCashInsufficient, isCashMissing, isMissingCustomer, isPointsOverLimit, isSubmitting, onCharge, paymentMethod, pointsToUse, selectedCustomerId]);
+
+  const handleSelectCustomer = useCallback((customer) => {
+    setSelectedCustomerId(String(customer.id));
+    setCustomerSearchInput(customer.name);
+    setPointsToUseInput('');
+    setIsCustomerListOpen(false);
+  }, []);
+
+  const handleClearCustomer = useCallback(() => {
+    setSelectedCustomerId('');
+    setCustomerSearchInput('');
+    setPointsToUseInput('');
+  }, []);
 
   useEffect(() => {
     if (openConfirmSignal <= 0) {
@@ -126,15 +153,30 @@ function ScannerCheckout({
     if (!isCustomerAccountsAvailable && paymentMethod === 'cuenta') {
       setPaymentMethod('efectivo');
       setSelectedCustomerId('');
+      setCustomerSearchInput('');
     }
   }, [isCustomerAccountsAvailable, paymentMethod]);
 
   useEffect(() => {
     if (isAccountPayment && selectedCustomer && !selectedCustomer.allowsAccountSales) {
       setSelectedCustomerId('');
+      setCustomerSearchInput('');
       setPointsToUseInput('');
     }
   }, [isAccountPayment, selectedCustomer]);
+
+  useEffect(() => {
+    if (!isCustomerListOpen) {
+      return undefined;
+    }
+    function handleOutsideClick(event) {
+      if (customerFieldRef.current && !customerFieldRef.current.contains(event.target)) {
+        setIsCustomerListOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isCustomerListOpen]);
 
   return (
     <>
@@ -194,25 +236,60 @@ function ScannerCheckout({
               <label className="form-label fw-semibold" htmlFor="scanner-account-customer">
                 Cliente {isAccountPayment ? '' : '(opcional)'}
               </label>
-              <select
-                id="scanner-account-customer"
-                className="form-select scanner-customer-select"
-                value={selectedCustomerId}
-                onChange={(event) => {
-                  setSelectedCustomerId(event.target.value);
-                  setPointsToUseInput('');
-                }}
-                disabled={isSubmitting}
-              >
-                <option value="">{isAccountPayment ? 'Seleccionar cliente' : 'Sin cliente'}</option>
-                {visibleCustomerOptions.map((customer) => (
-                  <option key={customer.id} value={customer.id}>
-                    {customer.name}
-                    {customer.debtTotal > 0 ? ` - Debe $${Number(customer.debtTotal || 0).toFixed(2)}` : ''}
-                    {customer.loyaltyPointsBalance > 0 ? ` - ${customer.loyaltyPointsBalance} puntos` : ''}
-                  </option>
-                ))}
-              </select>
+              <div className="scanner-customer-combobox" ref={customerFieldRef}>
+                <div className="scanner-customer-combobox-input-row">
+                  <input
+                    id="scanner-account-customer"
+                    type="text"
+                    className="form-control scanner-customer-select"
+                    placeholder={isAccountPayment ? 'Buscar por nombre o cedula...' : 'Sin cliente (buscar por nombre o cedula)'}
+                    value={customerSearchInput}
+                    disabled={isSubmitting}
+                    onChange={(event) => {
+                      setCustomerSearchInput(event.target.value);
+                      setIsCustomerListOpen(true);
+                      if (selectedCustomerId) {
+                        setSelectedCustomerId('');
+                        setPointsToUseInput('');
+                      }
+                    }}
+                    onFocus={() => setIsCustomerListOpen(true)}
+                    autoComplete="off"
+                  />
+                  {selectedCustomerId ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      onClick={handleClearCustomer}
+                      disabled={isSubmitting}
+                    >
+                      Quitar
+                    </button>
+                  ) : null}
+                </div>
+                {isCustomerListOpen && !isSubmitting ? (
+                  <div className="scanner-customer-combobox-list">
+                    {filteredCustomerOptions.length ? (
+                      filteredCustomerOptions.map((customer) => (
+                        <button
+                          key={customer.id}
+                          type="button"
+                          className="scanner-customer-combobox-option"
+                          onClick={() => handleSelectCustomer(customer)}
+                        >
+                          <span>{customer.name}{customer.cedula ? ` - CI ${customer.cedula}` : ''}</span>
+                          <span className="scanner-customer-combobox-option-meta">
+                            {customer.debtTotal > 0 ? `Debe $${Number(customer.debtTotal || 0).toFixed(2)} ` : ''}
+                            {customer.loyaltyPointsBalance > 0 ? `${customer.loyaltyPointsBalance} puntos` : ''}
+                          </span>
+                        </button>
+                      ))
+                    ) : (
+                      <p className="scanner-customer-combobox-empty mb-0">Sin resultados.</p>
+                    )}
+                  </div>
+                ) : null}
+              </div>
               {isMissingCustomer ? (
                 <p className="scanner-inline-error mt-2">Selecciona un cliente para cargar la venta en cuenta.</p>
               ) : null}
@@ -319,6 +396,7 @@ function ScannerCheckout({
                   setIsConfirmOpen(false);
                   setPaymentMethod('efectivo');
                   setSelectedCustomerId('');
+                  setCustomerSearchInput('');
                   setPointsToUseInput('');
                 }}
                 disabled={isSubmitting}

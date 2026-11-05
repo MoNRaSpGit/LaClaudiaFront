@@ -91,6 +91,15 @@ async function mockBackend(page, { customers = [] } = {}) {
 // La UI no tiene un boton generico "Producto manual": son 5 botones de
 // categoria rapida (Fruta/Verduras, Fiambre, Fideo, Producto x kg, Otros) que
 // abren el mismo modal. Usamos "Otros" como equivalente generico.
+// El selector de cliente ahora es un combobox buscable (input de texto + lista
+// de opciones), no un <select>. Escribe el termino de busqueda y clickea la
+// opcion que matchea por nombre.
+async function selectCustomerByName(page, labelText, searchTerm, optionName) {
+  const input = page.getByLabel(labelText);
+  await input.fill(searchTerm);
+  await page.locator('.scanner-customer-combobox-option', { hasText: optionName }).first().click();
+}
+
 async function addManualProduct(page, price) {
   await page
     .getByRole('group', { name: 'Productos manuales rapidos' })
@@ -116,7 +125,7 @@ test.describe('Puntos de fidelidad en el checkout', () => {
 
     // El selector de cliente esta disponible aunque el medio de pago sea
     // efectivo (antes solo aparecia para "Cuenta").
-    await page.getByLabel('Cliente (opcional)').selectOption('5');
+    await selectCustomerByName(page, 'Cliente (opcional)', 'Juan', 'Juan Perez');
 
     await page.getByLabel(/Usar puntos/).fill('100');
     await expect(page.getByText('Descuento de $100.00. Resta cobrar $400.00.')).toBeVisible();
@@ -143,7 +152,7 @@ test.describe('Puntos de fidelidad en el checkout', () => {
     await page.getByRole('button', { name: 'Cobrar' }).click();
     await expect(page.getByRole('dialog', { name: 'Confirmar cobro' })).toBeVisible();
 
-    await page.getByLabel('Cliente (opcional)').selectOption('9');
+    await selectCustomerByName(page, 'Cliente (opcional)', 'Pocos', 'Cliente Con Pocos Puntos');
     // Tiene 20 puntos, pide usar 20 -> no hay error, el tope es su propio saldo.
     await page.getByLabel(/Usar puntos/).fill('20');
     await expect(page.getByText(/Maximo 20 puntos/)).toHaveCount(0);
@@ -168,7 +177,7 @@ test.describe('Puntos de fidelidad en el checkout', () => {
     await page.getByRole('button', { name: 'Cobrar' }).click();
     await expect(page.getByRole('dialog', { name: 'Confirmar cobro' })).toBeVisible();
 
-    await page.getByLabel('Cliente (opcional)').selectOption('3');
+    await selectCustomerByName(page, 'Cliente (opcional)', 'Completos', 'Cliente Puntos Completos');
     await page.getByLabel(/Usar puntos/).fill('150');
 
     await expect(page.getByText('Descuento de $150.00. Cubre toda la compra.')).toBeVisible();
@@ -198,9 +207,10 @@ test.describe('Puntos de fidelidad en el checkout', () => {
     await expect(page.getByRole('dialog', { name: 'Confirmar cobro' })).toBeVisible();
 
     // En efectivo (el default) aparecen los dos clientes.
-    const customerSelect = page.getByLabel('Cliente (opcional)');
-    await expect(customerSelect.locator('option')).toHaveCount(3); // "Sin cliente" + 2
-    await customerSelect.selectOption('1');
+    const customerInput = page.getByLabel('Cliente (opcional)');
+    await customerInput.click();
+    await expect(page.locator('.scanner-customer-combobox-option')).toHaveCount(2);
+    await selectCustomerByName(page, 'Cliente (opcional)', 'Solo Puntos', 'Cliente Solo Puntos');
     await page.getByLabel(/Usar puntos/).fill('50');
     await page.locator('#scanner-cash-received').fill('250');
     // El cobro es optimista (el toast aparece antes de que la llamada de red
@@ -223,10 +233,11 @@ test.describe('Puntos de fidelidad en el checkout', () => {
     // El radio esta debajo de un span estilizado que intercepta el click normal.
     await page.getByRole('radio', { name: 'Cuenta' }).check({ force: true });
 
-    const accountCustomerSelect = page.getByLabel('Cliente');
-    await expect(accountCustomerSelect.locator('option')).toHaveCount(2); // "Seleccionar cliente" + 1 habilitado
-    await expect(accountCustomerSelect.locator('option', { hasText: 'Cliente Solo Puntos' })).toHaveCount(0);
-    await accountCustomerSelect.selectOption('2');
+    const accountCustomerInput = page.getByLabel('Cliente');
+    await accountCustomerInput.click();
+    await expect(page.locator('.scanner-customer-combobox-option')).toHaveCount(1);
+    await expect(page.locator('.scanner-customer-combobox-option', { hasText: 'Cliente Solo Puntos' })).toHaveCount(0);
+    await selectCustomerByName(page, 'Cliente', 'Cuenta Corriente', 'Cliente Cuenta Corriente');
     const [secondSaleResponse] = await Promise.all([
       page.waitForResponse((response) => response.url().includes('/api/scanner/sales')),
       page.getByRole('button', { name: 'Confirmar' }).click()
