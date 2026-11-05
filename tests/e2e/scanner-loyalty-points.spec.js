@@ -181,4 +181,60 @@ test.describe('Puntos de fidelidad en el checkout', () => {
     expect(saleRequests).toHaveLength(1);
     expect(saleRequests[0].pointsToUse).toBe(150);
   });
+
+  test('un cliente sin cuenta corriente habilitada no aparece en el selector de Cuenta, pero si suma/usa puntos en efectivo', async ({ page }) => {
+    const saleRequests = await mockBackend(page, {
+      customers: [
+        { id: 1, name: 'Cliente Solo Puntos', debtTotal: 0, loyaltyPointsBalance: 50, allowsAccountSales: false },
+        { id: 2, name: 'Cliente Cuenta Corriente', debtTotal: 0, loyaltyPointsBalance: 0, allowsAccountSales: true }
+      ]
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: /Entrar como Operario/i }).click();
+
+    await addManualProduct(page, 300);
+    await page.getByRole('button', { name: 'Cobrar' }).click();
+    await expect(page.getByRole('dialog', { name: 'Confirmar cobro' })).toBeVisible();
+
+    // En efectivo (el default) aparecen los dos clientes.
+    const customerSelect = page.getByLabel('Cliente (opcional)');
+    await expect(customerSelect.locator('option')).toHaveCount(3); // "Sin cliente" + 2
+    await customerSelect.selectOption('1');
+    await page.getByLabel(/Usar puntos/).fill('50');
+    await page.locator('#scanner-cash-received').fill('250');
+    // El cobro es optimista (el toast aparece antes de que la llamada de red
+    // termine): esperamos la respuesta real antes de revisar saleRequests.
+    const [firstSaleResponse] = await Promise.all([
+      page.waitForResponse((response) => response.url().includes('/api/scanner/sales')),
+      page.getByRole('button', { name: 'Confirmar' }).click()
+    ]);
+    void firstSaleResponse;
+    await expect(page.getByText('Compra confirmada')).toBeVisible();
+
+    expect(saleRequests).toHaveLength(1);
+    expect(saleRequests[0].customerId).toBe(1);
+    expect(saleRequests[0].pointsToUse).toBe(50);
+
+    // Nueva venta: cambio a "Cuenta" y el cliente solo-puntos ya no aparece.
+    await addManualProduct(page, 100);
+    await page.getByRole('button', { name: 'Cobrar' }).click();
+    await expect(page.getByRole('dialog', { name: 'Confirmar cobro' })).toBeVisible();
+    // El radio esta debajo de un span estilizado que intercepta el click normal.
+    await page.getByRole('radio', { name: 'Cuenta' }).check({ force: true });
+
+    const accountCustomerSelect = page.getByLabel('Cliente');
+    await expect(accountCustomerSelect.locator('option')).toHaveCount(2); // "Seleccionar cliente" + 1 habilitado
+    await expect(accountCustomerSelect.locator('option', { hasText: 'Cliente Solo Puntos' })).toHaveCount(0);
+    await accountCustomerSelect.selectOption('2');
+    const [secondSaleResponse] = await Promise.all([
+      page.waitForResponse((response) => response.url().includes('/api/scanner/sales')),
+      page.getByRole('button', { name: 'Confirmar' }).click()
+    ]);
+    void secondSaleResponse;
+    await expect(page.getByText('Compra confirmada').last()).toBeVisible();
+
+    expect(saleRequests).toHaveLength(2);
+    expect(saleRequests[1].customerId).toBe(2);
+  });
 });

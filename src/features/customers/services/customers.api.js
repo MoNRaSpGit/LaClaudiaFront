@@ -3,7 +3,8 @@ import {
   createScannerCustomer,
   deleteScannerCustomer,
   fetchScannerCustomerDetail,
-  fetchScannerCustomers
+  fetchScannerCustomers,
+  updateScannerCustomerAllowsAccountSales
 } from '../../scanner/services/scanner.api';
 
 function normalizeCustomerSummary(customer = {}) {
@@ -31,6 +32,7 @@ function normalizeCustomerDetail(payload = {}) {
 function buildCreateCustomerPayload(payload = {}) {
   const normalizedName = String(payload?.name || payload?.nombre || '').trim();
   const normalizedPhone = String(payload?.phone || payload?.telefono || '').trim();
+  const normalizedCedula = String(payload?.cedula || '').trim();
 
   if (!normalizedName) {
     const error = new Error('Ingresa un nombre para guardar el cliente.');
@@ -38,9 +40,17 @@ function buildCreateCustomerPayload(payload = {}) {
     throw error;
   }
 
+  if (!normalizedCedula) {
+    const error = new Error('Ingresa la cedula para guardar el cliente.');
+    error.code = 'INVALID_CUSTOMER_CEDULA';
+    throw error;
+  }
+
   return {
     name: normalizedName,
-    phone: normalizedPhone || null
+    phone: normalizedPhone || null,
+    cedula: normalizedCedula,
+    allowsAccountSales: Boolean(payload?.allowsAccountSales)
   };
 }
 
@@ -107,4 +117,9 @@ export async function createCustomerPayment(customerId, payload, { token } = {})
 
 export async function removeCustomer(customerId, { token } = {}) {
   return deleteScannerCustomer(customerId, { token });
+}
+
+export async function updateCustomerAccountFlag(customerId, allowsAccountSales, { token } = {}) {
+  const result = await updateScannerCustomerAllowsAccountSales(customerId, allowsAccountSales, { token });
+  return normalizeCustomerDetail(result);
 }

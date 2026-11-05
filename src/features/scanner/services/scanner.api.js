@@ -332,6 +332,19 @@ export async function deleteScannerCustomer(customerId, { token } = {}) {
   });
 }
 
+export async function updateScannerCustomerAllowsAccountSales(customerId, allowsAccountSales, { token } = {}) {
+  const normalizedId = Number(customerId);
+  if (!Number.isInteger(normalizedId) || normalizedId <= 0) {
+    throw new Error('customerId invalido');
+  }
+
+  return fetchJson(`${apiUrl}/api/scanner/customers/${normalizedId}/account-flag`, {
+    method: 'PATCH',
+    headers: buildHeaders({ token, json: true }),
+    body: JSON.stringify({ allowsAccountSales: Boolean(allowsAccountSales) })
+  });
+}
+
 export async function createScannerCustomerAccountPayment(customerId, payload, { token } = {}) {
   const normalizedId = Number(customerId);
   if (!Number.isInteger(normalizedId) || normalizedId <= 0) {

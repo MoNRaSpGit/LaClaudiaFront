@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ToastContainer, toast } from 'react-toastify';
-import { createCustomer, createCustomerPayment, getCustomerDetail, listCustomers, removeCustomer } from './services/customers.api';
+import { createCustomer, createCustomerPayment, getCustomerDetail, listCustomers, removeCustomer, updateCustomerAccountFlag } from './services/customers.api';
 import { printSaleTicket } from '../scanner/services/scanner.print';
 import { openCashDrawerByQz, printSaleTicketByQz } from '../scanner/services/scanner.qzPrint';
 import CustomerDeleteModal from './CustomerDeleteModal';
@@ -72,8 +72,11 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
   const [isCustomerRoutesUnavailable, setIsCustomerRoutesUnavailable] = useState(false);
   const [formValues, setFormValues] = useState({
     name: '',
-    phone: ''
+    phone: '',
+    cedula: '',
+    allowsAccountSales: false
   });
+  const [isTogglingAccountFlag, setIsTogglingAccountFlag] = useState(false);
 
   useEffect(() => {
     onUnauthorizedRef.current = onUnauthorized;
@@ -221,7 +224,9 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
       setSelectedCustomerId(createdCustomer?.id || null);
       setFormValues({
         name: '',
-        phone: ''
+        phone: '',
+        cedula: '',
+        allowsAccountSales: false
       });
       toast.success('Cliente creado.');
     } catch (error) {
@@ -336,6 +341,28 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
     } finally {
       setDetailLoading(false);
       setIsRegisteringPayment(false);
+    }
+  }
+
+  async function handleToggleAccountFlag(nextValue) {
+    if (!selectedCustomerId || isTogglingAccountFlag) {
+      return;
+    }
+
+    setIsTogglingAccountFlag(true);
+    try {
+      await updateCustomerAccountFlag(selectedCustomerId, nextValue, { token });
+      await loadCustomers({ keepSelection: true });
+      await loadCustomerDetail(selectedCustomerId);
+      toast.success(nextValue ? 'Cuenta corriente habilitada.' : 'Cuenta corriente deshabilitada.');
+    } catch (error) {
+      if (Number(error?.status || 0) === 401) {
+        onUnauthorizedRef.current?.();
+        return;
+      }
+      toast.error(error?.message || 'No se pudo actualizar la cuenta corriente del cliente.');
+    } finally {
+      setIsTogglingAccountFlag(false);
     }
   }
 
@@ -493,6 +520,19 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
                   />
                 </div>
                 <div>
+                  <label className="form-label" htmlFor="customer-cedula">Cedula</label>
+                  <input
+                    id="customer-cedula"
+                    className="form-control"
+                    value={formValues.cedula}
+                    onChange={(event) => setFormValues((current) => ({ ...current, cedula: event.target.value }))}
+                    placeholder="1234567-8"
+                    maxLength={20}
+                    disabled={isCustomerRoutesUnavailable}
+                    required
+                  />
+                </div>
+                <div>
                   <label className="form-label" htmlFor="customer-phone">Telefono</label>
                   <input
                     id="customer-phone"
@@ -503,6 +543,20 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
                     maxLength={40}
                     disabled={isCustomerRoutesUnavailable}
                   />
+                </div>
+                <div className="form-check">
+                  <input
+                    id="customer-allows-account-sales"
+                    type="checkbox"
+                    className="form-check-input"
+                    checked={formValues.allowsAccountSales}
+                    onChange={(event) => setFormValues((current) => ({ ...current, allowsAccountSales: event.target.checked }))}
+                    disabled={isCustomerRoutesUnavailable}
+                  />
+                  <label className="form-check-label" htmlFor="customer-allows-account-sales">
+                    Habilitar cuenta corriente
+                  </label>
+                  <p className="text-muted small mb-0">Sin marcar, el cliente igual suma y usa puntos, pero no puede comprar a cuenta.</p>
                 </div>
                 <button type="submit" className="btn btn-dark" disabled={isSaving || !token || isCustomerRoutesUnavailable}>
                   {isSaving ? 'Guardando...' : 'Guardar cliente'}
@@ -540,6 +594,12 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
                         onClick={() => setSelectedCustomerId(customer.id)}
                       >
                         <span className="customers-list-name">{customer.name}</span>
+                        {customer.cedula ? (
+                          <span className="customers-list-meta">CI {customer.cedula}</span>
+                        ) : null}
+                        <span className="customers-list-meta">
+                          {customer.allowsAccountSales ? 'Cuenta corriente' : 'Solo puntos'}
+                        </span>
                         <span className="customers-list-meta">Deuda {formatMoney(customer.debtTotal)}</span>
                         {customer.loyaltyPointsBalance > 0 ? (
                           <span className="customers-list-meta">{customer.loyaltyPointsBalance} puntos</span>
@@ -583,9 +643,33 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
                     <span className="customers-detail-debt">{formatMoney(selectedCustomerDetail.customer.debtTotal)}</span>
                   </div>
 
-                  <p className="text-muted mb-3">
+                  {selectedCustomerDetail.customer.cedula ? (
+                    <p className="text-muted mb-1">
+                      Cedula: <strong>{selectedCustomerDetail.customer.cedula}</strong>
+                    </p>
+                  ) : null}
+
+                  <p className="text-muted mb-1">
                     Puntos acumulados: <strong>{Number(selectedCustomerDetail.customer.loyaltyPointsBalance || 0)}</strong>
                   </p>
+                  <p className="text-muted mb-3">
+                    Cuenta corriente: <strong>{selectedCustomerDetail.customer.allowsAccountSales ? 'Habilitada' : 'Deshabilitada'}</strong>
+                  </p>
+
+                  {isAdmin ? (
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary w-100 mb-3"
+                      onClick={() => handleToggleAccountFlag(!selectedCustomerDetail.customer.allowsAccountSales)}
+                      disabled={isTogglingAccountFlag}
+                    >
+                      {isTogglingAccountFlag
+                        ? 'Actualizando...'
+                        : selectedCustomerDetail.customer.allowsAccountSales
+                          ? 'Deshabilitar cuenta corriente'
+                          : 'Habilitar cuenta corriente'}
+                    </button>
+                  ) : null}
 
                   <div className="d-grid gap-2 mb-3">
                     <button

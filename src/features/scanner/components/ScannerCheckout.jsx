@@ -28,6 +28,12 @@ function ScannerCheckout({
   const isMissingCustomer = isAccountPayment && !selectedCustomerId;
   const totalAmount = Number(total || 0);
 
+  // A cuenta corriente solo pueden ir clientes habilitados para eso; para
+  // puntos (efectivo/tarjeta) cualquier cliente activo sirve.
+  const visibleCustomerOptions = isAccountPayment
+    ? customerOptions.filter((customer) => customer.allowsAccountSales)
+    : customerOptions;
+
   const selectedCustomer = selectedCustomerId
     ? customerOptions.find((customer) => String(customer.id) === String(selectedCustomerId))
     : null;
@@ -123,6 +129,13 @@ function ScannerCheckout({
     }
   }, [isCustomerAccountsAvailable, paymentMethod]);
 
+  useEffect(() => {
+    if (isAccountPayment && selectedCustomer && !selectedCustomer.allowsAccountSales) {
+      setSelectedCustomerId('');
+      setPointsToUseInput('');
+    }
+  }, [isAccountPayment, selectedCustomer]);
+
   return (
     <>
       <div className="scanner-checkout mt-4">
@@ -192,7 +205,7 @@ function ScannerCheckout({
                 disabled={isSubmitting}
               >
                 <option value="">{isAccountPayment ? 'Seleccionar cliente' : 'Sin cliente'}</option>
-                {customerOptions.map((customer) => (
+                {visibleCustomerOptions.map((customer) => (
                   <option key={customer.id} value={customer.id}>
                     {customer.name}
                     {customer.debtTotal > 0 ? ` - Debe $${Number(customer.debtTotal || 0).toFixed(2)}` : ''}
@@ -203,8 +216,8 @@ function ScannerCheckout({
               {isMissingCustomer ? (
                 <p className="scanner-inline-error mt-2">Selecciona un cliente para cargar la venta en cuenta.</p>
               ) : null}
-              {isAccountPayment && !customerOptions.length ? (
-                <p className="scanner-sync-hint mt-2 mb-0">No hay clientes cargados todavia.</p>
+              {isAccountPayment && !visibleCustomerOptions.length ? (
+                <p className="scanner-sync-hint mt-2 mb-0">No hay clientes habilitados para cuenta corriente todavia.</p>
               ) : null}
             </div>
 
