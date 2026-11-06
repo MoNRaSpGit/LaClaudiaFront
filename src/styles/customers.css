@@ -92,6 +92,19 @@
   font-weight: 700;
 }
 
+.customers-list-item-actions {
+  display: grid;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.customers-promote-btn {
+  min-width: 92px;
+  border-radius: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .customers-delete-modal-overlay {
   position: fixed;
   inset: 0;
@@ -167,6 +180,29 @@
 .customers-detail-name {
   font-size: 1.1rem;
   color: #0f172a;
+}
+
+.customers-name-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.customers-edit-name-btn {
+  padding: 0.1rem 0.5rem;
+  font-size: 0.75rem;
+  border-radius: 10px;
+}
+
+.customers-name-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.customers-name-edit-row .form-control {
+  max-width: 220px;
 }
 
 .customers-detail-debt {

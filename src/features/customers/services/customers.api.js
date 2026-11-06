@@ -4,7 +4,8 @@ import {
   deleteScannerCustomer,
   fetchScannerCustomerDetail,
   fetchScannerCustomers,
-  updateScannerCustomerAllowsAccountSales
+  updateScannerCustomerAllowsAccountSales,
+  updateScannerCustomerName
 } from '../../scanner/services/scanner.api';
 
 function normalizeCustomerSummary(customer = {}) {
@@ -121,5 +122,17 @@ export async function removeCustomer(customerId, { token } = {}) {
 
 export async function updateCustomerAccountFlag(customerId, allowsAccountSales, { token } = {}) {
   const result = await updateScannerCustomerAllowsAccountSales(customerId, allowsAccountSales, { token });
+  return normalizeCustomerDetail(result);
+}
+
+export async function updateCustomerName(customerId, name, { token } = {}) {
+  const normalizedName = String(name || '').trim();
+  if (!normalizedName) {
+    const error = new Error('Ingresa un nombre para guardar el cliente.');
+    error.code = 'INVALID_CUSTOMER_NAME';
+    throw error;
+  }
+
+  const result = await updateScannerCustomerName(customerId, normalizedName, { token });
   return normalizeCustomerDetail(result);
 }

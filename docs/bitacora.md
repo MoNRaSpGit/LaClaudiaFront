@@ -281,6 +281,29 @@
   - definir como se cancelara deuda de `Cuenta corriente`.
   - limpiar ventas de prueba hechas despues de las `22:00` cuando se cierre la ronda de test.
 
+## Puntos de fidelidad + separacion cuenta corriente / cedula + buscador de cliente
+
+- Fecha: `2026-11-05`
+- Detalle completo: `docs/daily/2026-11-05-puntos-fidelidad-y-cuenta-corriente.md`.
+- Checkout: cliente opcional en cualquier medio de pago, input "Usar
+  puntos", total neto de puntos, recibos con lineas de puntos. Commit
+  `c7bda9d`.
+- Clientes: alta con `cedula` obligatoria, checkbox "Habilitar cuenta
+  corriente", toggle admin-only en el detalle. Commit `e305c1e`.
+- Checkout: selector de cliente pasa de `<select>` a combobox buscable por
+  nombre/cedula. Clientes: listado separado en pestanas "Cuenta corriente"
+  / "Clientes puntos". Commit `234245e`.
+- Archivos clave para seguir: `src/features/scanner/components/ScannerCheckout.jsx`,
+  `src/features/customers/CustomersFeature.jsx`,
+  `src/features/customers/services/customers.api.js`.
+- Rollback seguro: `4041588` (antes de puntos), `c7bda9d` (antes de
+  separar cuenta/puntos+cedula), `e305c1e` (antes del buscador+pestanas).
+- `npx playwright test tests/e2e/`: 9/9 OK.
+- Preferencia de comunicacion del cliente/usuario: las explicaciones para
+  mandarle al cliente final van en texto plano, en renglones numerados,
+  dentro de bloques de codigo para que no se pierda la numeracion al
+  pegar en WhatsApp. No usar artifacts prolijos salvo que se pida.
+
 ## Nota de archivo
 
 - Si una entrada vieja deja de aportar contexto operativo, conviene resumirla en vez de seguir acumulando ruido.

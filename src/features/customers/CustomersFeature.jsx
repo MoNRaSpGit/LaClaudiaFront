@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ToastContainer, toast } from 'react-toastify';
-import { createCustomer, createCustomerPayment, getCustomerDetail, listCustomers, removeCustomer, updateCustomerAccountFlag } from './services/customers.api';
+import { createCustomer, createCustomerPayment, getCustomerDetail, listCustomers, removeCustomer, updateCustomerAccountFlag, updateCustomerName } from './services/customers.api';
 import { printSaleTicket } from '../scanner/services/scanner.print';
 import { openCashDrawerByQz, printSaleTicketByQz } from '../scanner/services/scanner.qzPrint';
 import CustomerDeleteModal from './CustomerDeleteModal';
@@ -78,6 +78,10 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
   });
   const [isTogglingAccountFlag, setIsTogglingAccountFlag] = useState(false);
   const [customersListTab, setCustomersListTab] = useState('cuenta');
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [editNameValue, setEditNameValue] = useState('');
+  const [isSavingName, setIsSavingName] = useState(false);
+  const [promotingCustomerId, setPromotingCustomerId] = useState(null);
 
   useEffect(() => {
     onUnauthorizedRef.current = onUnauthorized;
@@ -205,6 +209,8 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
     setVisibleSalesCount(3);
     setVisiblePaymentsCount(3);
     setIsPaymentConfirmOpen(false);
+    setIsEditingName(false);
+    setEditNameValue('');
   }, [selectedCustomerId]);
 
   async function handleSubmit(event) {
@@ -371,6 +377,78 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
       toast.error(error?.message || 'No se pudo actualizar la cuenta corriente del cliente.');
     } finally {
       setIsTogglingAccountFlag(false);
+    }
+  }
+
+  function handleStartEditName() {
+    if (!selectedCustomerDetail?.customer) {
+      return;
+    }
+    setEditNameValue(selectedCustomerDetail.customer.name || '');
+    setIsEditingName(true);
+  }
+
+  function handleCancelEditName() {
+    setIsEditingName(false);
+    setEditNameValue('');
+  }
+
+  async function handleSaveName() {
+    if (!selectedCustomerId || isSavingName) {
+      return;
+    }
+
+    const trimmedName = editNameValue.trim();
+    if (!trimmedName) {
+      toast.error('Ingresa un nombre valido.');
+      return;
+    }
+
+    setIsSavingName(true);
+    try {
+      await updateCustomerName(selectedCustomerId, trimmedName, { token });
+      await loadCustomers({ keepSelection: true });
+      await loadCustomerDetail(selectedCustomerId);
+      setIsEditingName(false);
+      setEditNameValue('');
+      toast.success('Nombre actualizado.');
+    } catch (error) {
+      if (Number(error?.status || 0) === 401) {
+        onUnauthorizedRef.current?.();
+        return;
+      }
+      toast.error(error?.message || 'No se pudo actualizar el nombre.');
+    } finally {
+      setIsSavingName(false);
+    }
+  }
+
+  // Solo promueve de puntos -> cuenta corriente desde el listado (accion de
+  // bajo riesgo: habilitar credito a futuro no toca nada existente). La
+  // direccion inversa (sacarle la cuenta corriente a alguien que ya la tiene)
+  // sigue siendo una decision mas deliberada, solo disponible en el detalle.
+  async function handlePromoteToAccount(customer) {
+    const customerId = Number(customer?.id || 0);
+    if (!isAdmin || !customerId || promotingCustomerId === customerId) {
+      return;
+    }
+
+    setPromotingCustomerId(customerId);
+    try {
+      await updateCustomerAccountFlag(customerId, true, { token });
+      await loadCustomers({ keepSelection: true });
+      if (selectedCustomerId === customerId) {
+        await loadCustomerDetail(customerId);
+      }
+      toast.success(`${customer.name} pasa a cuenta corriente.`);
+    } catch (error) {
+      if (Number(error?.status || 0) === 401) {
+        onUnauthorizedRef.current?.();
+        return;
+      }
+      toast.error(error?.message || 'No se pudo pasar el cliente a cuenta corriente.');
+    } finally {
+      setPromotingCustomerId(null);
     }
   }
 
@@ -635,14 +713,27 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
                         ) : null}
                       </button>
                       {isAdmin ? (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-danger customers-delete-btn"
-                          onClick={() => handleDeleteCustomer(customer)}
-                          disabled={deletingCustomerId === customer.id}
-                        >
-                          {deletingCustomerId === customer.id ? 'Eliminando...' : 'Eliminar'}
-                        </button>
+                        <div className="customers-list-item-actions">
+                          {customersListTab === 'puntos' ? (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-dark customers-promote-btn"
+                              onClick={() => handlePromoteToAccount(customer)}
+                              disabled={promotingCustomerId === customer.id}
+                              title="Pasar a cuenta corriente"
+                            >
+                              {promotingCustomerId === customer.id ? 'Pasando...' : '→ Cuenta corriente'}
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-danger customers-delete-btn"
+                            onClick={() => handleDeleteCustomer(customer)}
+                            disabled={deletingCustomerId === customer.id}
+                          >
+                            {deletingCustomerId === customer.id ? 'Eliminando...' : 'Eliminar'}
+                          </button>
+                        </div>
                       ) : null}
                     </div>
                   ))}
@@ -667,7 +758,48 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
                   <div className="customers-detail-hero customers-detail-hero-compact mb-3">
                     <div className="customers-balance-copy">
                       <span className="customers-detail-label mb-1">Saldo actual</span>
-                      <strong className="customers-detail-name">{selectedCustomerDetail.customer.name}</strong>
+                      {isEditingName ? (
+                        <div className="customers-name-edit-row">
+                          <input
+                            className="form-control form-control-sm"
+                            value={editNameValue}
+                            onChange={(event) => setEditNameValue(event.target.value)}
+                            maxLength={120}
+                            disabled={isSavingName}
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-dark"
+                            onClick={handleSaveName}
+                            disabled={isSavingName}
+                          >
+                            {isSavingName ? '...' : 'Guardar'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary"
+                            onClick={handleCancelEditName}
+                            disabled={isSavingName}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="customers-name-row">
+                          <strong className="customers-detail-name">{selectedCustomerDetail.customer.name}</strong>
+                          {isAdmin ? (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-secondary customers-edit-name-btn"
+                              onClick={handleStartEditName}
+                              title="Editar nombre"
+                            >
+                              Editar
+                            </button>
+                          ) : null}
+                        </div>
+                      )}
                     </div>
                     <span className="customers-detail-debt">{formatMoney(selectedCustomerDetail.customer.debtTotal)}</span>
                   </div>
