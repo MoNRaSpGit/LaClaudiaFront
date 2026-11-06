@@ -363,6 +363,14 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
       return;
     }
 
+    const customerName = selectedCustomerDetail?.customer?.name || 'este cliente';
+    const confirmMessage = nextValue
+      ? `¿Habilitar cuenta corriente para ${customerName}?`
+      : `¿Deshabilitar cuenta corriente para ${customerName}? Va a seguir debiendo lo que ya debe, pero no podra comprar mas a cuenta hasta que se lo vuelva a habilitar.`;
+    if (!window.confirm(confirmMessage)) {
+      return;
+    }
+
     setIsTogglingAccountFlag(true);
     try {
       await updateCustomerAccountFlag(selectedCustomerId, nextValue, { token });
@@ -404,6 +412,10 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
       return;
     }
 
+    if (!window.confirm(`¿Guardar "${trimmedName}" como nuevo nombre del cliente?`)) {
+      return;
+    }
+
     setIsSavingName(true);
     try {
       await updateCustomerName(selectedCustomerId, trimmedName, { token });
@@ -430,6 +442,10 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
   async function handlePromoteToAccount(customer) {
     const customerId = Number(customer?.id || 0);
     if (!isAdmin || !customerId || promotingCustomerId === customerId) {
+      return;
+    }
+
+    if (!window.confirm(`¿Pasar a ${customer.name} de solo puntos a cuenta corriente?`)) {
       return;
     }
 
