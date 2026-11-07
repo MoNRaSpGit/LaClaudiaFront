@@ -1,5 +1,9 @@
 export const STORE_TIME_ZONE = 'America/Montevideo';
 export const INITIAL_CASH_PRELOAD_OPEN_HOUR = 22;
+// El local sigue operando despues de la medianoche: el dia comercial no
+// cambia a las 00:00 sino a las 02:00 (debe coincidir con
+// BUSINESS_DAY_CUTOFF_HOUR del backend en scanner.model.js).
+const BUSINESS_DAY_CUTOFF_HOUR = 2;
 
 function getDatePartsInTimeZone(date, timeZone) {
   const formatter = new Intl.DateTimeFormat('en-CA', {
@@ -53,8 +57,12 @@ function toDateLabelFromParts(year, month, day) {
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+function toBusinessDayInstant(date) {
+  return new Date(date.getTime() - BUSINESS_DAY_CUTOFF_HOUR * 60 * 60 * 1000);
+}
+
 export function getStoreDateLabel(date = new Date()) {
-  const parts = getDatePartsInTimeZone(date, STORE_TIME_ZONE);
+  const parts = getDatePartsInTimeZone(toBusinessDayInstant(date), STORE_TIME_ZONE);
   return toDateLabelFromParts(parts.year, parts.month, parts.day);
 }
 
@@ -67,28 +75,31 @@ export function getTodayLabel(date = new Date()) {
   }).format(date);
 }
 
+// El cambio de dia comercial (y el timer que lo dispara en la UI) ocurre a
+// las BUSINESS_DAY_CUTOFF_HOUR, no a medianoche - antes de esa hora seguis
+// en el dia de ayer aunque el calendario ya haya cambiado.
 export function getMsUntilNextStoreMidnight(now = new Date()) {
-  const currentStoreParts = getDatePartsInTimeZone(now, STORE_TIME_ZONE);
-  const tomorrowUtc = new Date(Date.UTC(currentStoreParts.year, currentStoreParts.month - 1, currentStoreParts.day + 1, 0, 0, 0));
-  const nextStoreMidnight = getUtcDateForStoreDateTime(
-    tomorrowUtc.getUTCFullYear(),
-    tomorrowUtc.getUTCMonth() + 1,
-    tomorrowUtc.getUTCDate(),
-    0,
+  const currentBusinessParts = getDatePartsInTimeZone(toBusinessDayInstant(now), STORE_TIME_ZONE);
+  const nextCutoffUtc = new Date(Date.UTC(currentBusinessParts.year, currentBusinessParts.month - 1, currentBusinessParts.day + 1, 0, 0, 0));
+  const nextStoreCutoff = getUtcDateForStoreDateTime(
+    nextCutoffUtc.getUTCFullYear(),
+    nextCutoffUtc.getUTCMonth() + 1,
+    nextCutoffUtc.getUTCDate(),
+    BUSINESS_DAY_CUTOFF_HOUR,
     0,
     0
   );
 
-  return Math.max(1000, nextStoreMidnight.getTime() - now.getTime() + 1000);
+  return Math.max(1000, nextStoreCutoff.getTime() - now.getTime() + 1000);
 }
 
 export function getStoreDateLabelForDate(date = new Date()) {
-  const parts = getDatePartsInTimeZone(date, STORE_TIME_ZONE);
+  const parts = getDatePartsInTimeZone(toBusinessDayInstant(date), STORE_TIME_ZONE);
   return toDateLabelFromParts(parts.year, parts.month, parts.day);
 }
 
 export function getNextStoreDateLabel(date = new Date()) {
-  const parts = getDatePartsInTimeZone(date, STORE_TIME_ZONE);
+  const parts = getDatePartsInTimeZone(toBusinessDayInstant(date), STORE_TIME_ZONE);
   const tomorrowUtc = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 1, 0, 0, 0));
   return toDateLabelFromParts(
     tomorrowUtc.getUTCFullYear(),
