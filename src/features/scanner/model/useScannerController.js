@@ -5,11 +5,9 @@ import {
   clearLiveEditor,
   clearCart,
   decrementCartItem,
+  mergeIncomingItems,
   reconcileQuickAddProduct,
-  selectActiveCajaId,
-  selectCajaSummaries,
   selectScannerTotals,
-  setActiveCaja,
   setScanBarcode,
   setScanError,
   setQuickAddSyncState,
@@ -21,6 +19,7 @@ import {
 import { createScannerProduct, fetchProductByBarcode, preloadScannerProductLookupCache, updateScannerProduct, warmScannerProductLookupCache } from '../services/scanner.api';
 import { fetchScannerShiftState } from '../services/scanner.shifts.api';
 import { enqueueScannerSale } from '../services/scanner.salesQueue';
+import { sendScannerCartTransfer } from '../services/scanner.cartTransfers.api';
 import { parsePositiveAmount } from '../../../shared/lib/number';
 import { toUserErrorMessage } from '../../../shared/lib/userErrorMessages';
 
@@ -34,12 +33,7 @@ const EMPTY_SHIFT_STATE = {
 
 export function useScannerController({ currentUser } = {}) {
   const dispatch = useDispatch();
-  const activeCajaId = useSelector(selectActiveCajaId);
-  // scannerState siempre refleja la caja activa: todo el resto del hook (y de
-  // ScannerFeature/ScannerCart/ScannerCheckout) sigue leyendo "el carrito
-  // actual" sin enterarse de que hay dos cajas por debajo.
-  const scannerState = useSelector((state) => state.scanner.cajas[state.scanner.activeCajaId]);
-  const cajaSummaries = useSelector(selectCajaSummaries);
+  const scannerState = useSelector((state) => state.scanner);
   const totals = useSelector(selectScannerTotals);
   const [shiftState, setShiftState] = useState(EMPTY_SHIFT_STATE);
   const shiftStateRequestRef = useRef(0);
@@ -328,6 +322,37 @@ export function useScannerController({ currentUser } = {}) {
     };
   }
 
+  // Caja 2 no cobra: arma el carrito igual que siempre pero en vez de
+  // "Cobrar" manda estos items a Caja 1, que los suma a su propio carrito y
+  // termina de cobrar (ver scanner.cartTransfers.api.js y el popup en
+  // ScannerFeature para el lado de Caja 1).
+  async function sendCartToCaja1() {
+    const snapshotItems = scannerState.cartItems.map((item) => ({
+      id: item.id,
+      productId: item.isManual ? null : (item.productId ?? item.id),
+      isManual: Boolean(item.isManual),
+      nombre: item.nombre,
+      precio_venta: Number(item.precio_venta || 0),
+      quantity: Number(item.quantity || 1)
+    }));
+
+    if (!snapshotItems.length) {
+      return { ok: false, code: 'EMPTY_CART' };
+    }
+
+    try {
+      await sendScannerCartTransfer(
+        { items: snapshotItems },
+        { token: currentUser?.sessionToken || '' }
+      );
+      dispatch(clearCart());
+      return { ok: true };
+    } catch (error) {
+      dispatch(setScanError(toUserErrorMessage(error, { context: 'scanner_lookup' })));
+      return { ok: false, code: 'UNKNOWN_ERROR', error };
+    }
+  }
+
   async function applyCartItemEdit(payload) {
     const normalizedPayload = payload || {};
     dispatch(updateCartItem(normalizedPayload));
@@ -397,8 +422,8 @@ export function useScannerController({ currentUser } = {}) {
     };
   }, [currentUser?.sessionToken, refreshShiftState]);
 
-  const switchActiveCaja = useCallback((cajaId) => dispatch(setActiveCaja(cajaId)), [dispatch]);
   const addOneToCart = useCallback((item) => dispatch(addScannedProduct(item)), [dispatch]);
+  const mergeIncomingCartItems = useCallback((items) => dispatch(mergeIncomingItems(items)), [dispatch]);
   const removeOneFromCart = useCallback((id) => dispatch(decrementCartItem(id)), [dispatch]);
   const setScanBarcodeValue = useCallback((value) => dispatch(setScanBarcode(value)), [dispatch]);
   const clearScanErrorNow = useCallback(() => dispatch(setScanError('')), [dispatch]);
@@ -446,8 +471,6 @@ export function useScannerController({ currentUser } = {}) {
 
   return {
     scannerState,
-    activeCajaId,
-    cajaSummaries,
     totals,
     shiftState,
     isShiftOpen: Boolean(shiftState.activeShift),
@@ -458,10 +481,11 @@ export function useScannerController({ currentUser } = {}) {
       addManualProduct,
       addQuickBarcodeProduct,
       chargeCart,
+      sendCartToCaja1,
       addOneToCart,
       removeOneFromCart,
+      mergeIncomingCartItems,
       applyCartItemEdit,
-      switchActiveCaja,
       setScanBarcode: setScanBarcodeValue,
       clearScanError: clearScanErrorNow,
       clearCartNow,

@@ -13,7 +13,8 @@ function LoginCard({
   onRememberCredentialsChange,
   onSubmit,
   onQuickAdminLogin,
-  onQuickOperarioLogin
+  onQuickOperarioLogin,
+  onQuickCaja2Login
 }) {
   const passwordInputRef = useRef(null);
 
@@ -97,6 +98,14 @@ function LoginCard({
               onClick={onQuickOperarioLogin}
             >
               Entrar como Operario
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              disabled={isAuthenticating}
+              onClick={onQuickCaja2Login}
+            >
+              Entrar como Caja 2
             </button>
           </div>
         </form>

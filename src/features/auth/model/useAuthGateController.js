@@ -425,6 +425,14 @@ export function useAuthGateController() {
     await runLogin(quickUsername, quickPassword);
   }
 
+  async function quickLoginCaja2() {
+    const quickUsername = 'caja2';
+    const quickPassword = 'caja2123';
+    setUsername(quickUsername);
+    setPassword(quickPassword);
+    await runLogin(quickUsername, quickPassword);
+  }
+
   function quickLoginAdmin() {
     const quickUsername = 'admin';
     setUsername(quickUsername);
@@ -452,6 +460,7 @@ export function useAuthGateController() {
       submitLogin,
       quickLoginAdmin,
       quickLoginOperario,
+      quickLoginCaja2,
       logout
     }
   };

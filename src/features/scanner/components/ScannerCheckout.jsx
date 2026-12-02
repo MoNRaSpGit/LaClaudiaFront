@@ -12,7 +12,9 @@ function ScannerCheckout({
   onCharge,
   openConfirmSignal = 0,
   confirmByEnterSignal = 0,
-  onConfirmModalOpenChange
+  onConfirmModalOpenChange,
+  isCaja2 = false,
+  onSendToCaja1
 }) {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -177,6 +179,38 @@ function ScannerCheckout({
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, [isCustomerListOpen]);
+
+  // Caja 2 no cobra: arma el carrito igual que siempre pero en vez de abrir
+  // el modal de cobro (cliente, medio de pago, puntos, vuelto) manda los
+  // items a Caja 1, que es quien termina la venta de verdad.
+  if (isCaja2) {
+    return (
+      <div className="scanner-checkout mt-4">
+        <div className="scanner-total-row mb-3">
+          <span className="scanner-total-label">Total</span>
+          <span className="scanner-total">${Number(total || 0).toFixed(2)}</span>
+        </div>
+        <button
+          type="button"
+          className="btn scanner-charge-btn w-100"
+          disabled={isChargeBlocked || isSubmitting}
+          onClick={async () => {
+            if (isChargeBlocked || isSubmitting) {
+              return;
+            }
+            setIsSubmitting(true);
+            await onSendToCaja1?.();
+            setIsSubmitting(false);
+          }}
+        >
+          {isSubmitting ? 'Enviando...' : 'Enviar a Caja 1'}
+        </button>
+        {isChargeBlocked && chargeBlockMessage ? (
+          <p className="scanner-sync-hint mt-2 mb-0">{chargeBlockMessage}</p>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <>

@@ -11,6 +11,10 @@ import ScannerShiftCloseConfirmModal from './components/ScannerShiftCloseConfirm
 import ScannerShiftOpeningCashModal from './components/ScannerShiftOpeningCashModal';
 import { fetchScannerCustomers, publishScannerLiveState } from './services/scanner.api';
 import {
+  acceptScannerCartTransfer,
+  fetchPendingScannerCartTransfers
+} from './services/scanner.cartTransfers.api';
+import {
   classifyDiagnosticError,
   flushScannerDiagnosticQueue,
   reportScannerDiagnosticEvent
@@ -67,7 +71,6 @@ function isRouteUnavailableError(error) {
 function ScannerFeature({ currentUser, onUnauthorized }) {
   const {
     scannerState,
-    cajaSummaries,
     totals,
     actions,
     shiftState,
@@ -80,7 +83,9 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
   const stopLiveEditor = actions.stopLiveEditor;
   const startManualLiveEditor = actions.startManualLiveEditor;
   const startQuickBarcodeLiveEditor = actions.startQuickBarcodeLiveEditor;
-  const isOperario = String(currentUser?.role || '').trim().toLowerCase() === 'operario';
+  const currentUserRole = String(currentUser?.role || '').trim().toLowerCase();
+  const isOperario = currentUserRole === 'operario';
+  const isCaja2 = currentUserRole === 'caja2';
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [selectedManualProduct, setSelectedManualProduct] = useState(null);
   const [quickAddState, setQuickAddState] = useState({
@@ -111,6 +116,8 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
   const [isShiftDetailsExpanded, setIsShiftDetailsExpanded] = useState(false);
   const [isShiftCloseConfirmOpen, setIsShiftCloseConfirmOpen] = useState(false);
   const [isShiftActionPending, setIsShiftActionPending] = useState(false);
+  const [pendingCartTransfers, setPendingCartTransfers] = useState([]);
+  const [isAcceptingCartTransfer, setIsAcceptingCartTransfer] = useState(false);
   const scannerInputRef = useRef(null);
   const lastSyncErrorToastAtRef = useRef(0);
   const syncErrorCountRef = useRef(0);
@@ -130,14 +137,84 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
   const activeShiftPaymentSummary = shiftState.activeShift?.paymentSummary || { efectivo: 0, tarjeta: 0, credito: 0 };
   const currentUserId = Number(currentUser?.id || 0);
   const canCloseActiveShift = Boolean(isShiftOpen) && currentUserId > 0;
-  // No dejar cambiar de caja mientras haya un modal de edicion/alta o el
-  // cobro abiertos: evita dejar algo a medias en la caja que se abandona.
-  const isCajaSwitchBlocked = Boolean(scannerState.liveEditor) || isManualModalOpen || quickAddState.isOpen || isCheckoutConfirmOpen;
   const shiftTypeLabels = {
     manana: 'Manana',
     tarde: 'Tarde',
     noche: 'Noche'
   };
+
+  // Caja 1 (operario) revisa cada pocos segundos si llego algo nuevo desde
+  // Caja 2. Admin y Caja 2 no participan de esto (admin no entra al scanner,
+  // Caja 2 solo manda, nunca recibe).
+  useEffect(() => {
+    if (!isOperario || !currentUser?.sessionToken) {
+      return undefined;
+    }
+
+    let isCancelled = false;
+
+    async function pollPendingTransfers() {
+      try {
+        const result = await fetchPendingScannerCartTransfers({ token: currentUser.sessionToken });
+        if (!isCancelled) {
+          setPendingCartTransfers(Array.isArray(result?.transfers) ? result.transfers : []);
+        }
+      } catch (_error) {
+        // Silencioso: si falla un poll, se reintenta solo en el proximo.
+      }
+    }
+
+    pollPendingTransfers();
+    const intervalId = window.setInterval(pollPendingTransfers, 4000);
+
+    return () => {
+      isCancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [currentUser?.sessionToken, isOperario]);
+
+  async function handleAcceptCartTransfer(transfer) {
+    if (isAcceptingCartTransfer) {
+      return;
+    }
+    setIsAcceptingCartTransfer(true);
+    try {
+      await acceptScannerCartTransfer(transfer.id, { token: currentUser?.sessionToken || '' });
+      actions.mergeIncomingCartItems(transfer.items);
+      setPendingCartTransfers((current) => current.filter((entry) => entry.id !== transfer.id));
+      toast.success('Agregado a la caja.', {
+        toastId: `cart-transfer-accepted-${transfer.id}`,
+        autoClose: 1800
+      });
+    } catch (error) {
+      toast.error(error?.message || 'No se pudo agregar el pedido de Caja 2.', {
+        toastId: `cart-transfer-error-${transfer.id}`,
+        autoClose: 2600
+      });
+      // Puede haber sido aceptada ya desde otra sesion: la sacamos de la
+      // lista igual para no dejarla pegada en pantalla.
+      setPendingCartTransfers((current) => current.filter((entry) => entry.id !== transfer.id));
+    } finally {
+      setIsAcceptingCartTransfer(false);
+    }
+  }
+
+  async function handleSendCartToCaja1() {
+    const result = await actions.sendCartToCaja1();
+    if (result?.ok) {
+      toast.success('Enviado a Caja 1.', {
+        toastId: `cart-transfer-sent-${Date.now()}`,
+        autoClose: 1800
+      });
+      focusScannerInput();
+    } else if (result?.code !== 'EMPTY_CART') {
+      toast.error('No se pudo enviar a Caja 1.', {
+        toastId: `cart-transfer-send-error-${Date.now()}`,
+        autoClose: 2600
+      });
+    }
+    return Boolean(result?.ok);
+  }
 
   async function handleOpenShift(shiftType) {
     const normalizedShiftType = String(shiftType || '').trim().toLowerCase();
@@ -682,23 +759,6 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
               </section>
             ) : null}
 
-            <div className="scanner-caja-tabs d-flex justify-content-center gap-2 mb-2" role="tablist" aria-label="Caja activa">
-              {cajaSummaries.map((caja) => (
-                <button
-                  key={caja.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={caja.isActive}
-                  className={`btn btn-sm scanner-caja-tab-btn ${caja.isActive ? 'scanner-caja-tab-btn-active' : ''}`}
-                  disabled={isCajaSwitchBlocked && !caja.isActive}
-                  onClick={() => actions.switchActiveCaja(caja.id)}
-                >
-                  {caja.label}
-                  {caja.itemCount > 0 ? <span className="scanner-caja-tab-badge">{caja.itemCount}</span> : null}
-                </button>
-              ))}
-            </div>
-
             <ScannerInput
               ref={scannerInputRef}
               barcode={scannerState.scanBarcode}
@@ -883,6 +943,8 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
               openConfirmSignal={openConfirmSignal}
               confirmByEnterSignal={confirmByEnterSignal}
               onConfirmModalOpenChange={setIsCheckoutConfirmOpen}
+              isCaja2={isCaja2}
+              onSendToCaja1={handleSendCartToCaja1}
               />
             ) : null}
 
@@ -984,6 +1046,35 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
         onDraftChange={actions.updateLiveEditorDraft}
         errorMessage={quickAddErrorMessage}
       />
+
+      {pendingCartTransfers.length > 0 ? (
+        <div className="scanner-modal-overlay" role="dialog" aria-modal="true" aria-label="Pedido de Caja 2">
+          <div className="scanner-modal-card">
+            <h2 className="h5 mb-3">Llego un pedido de Caja 2</h2>
+            <p className="mb-1 text-muted">Items</p>
+            <ul className="scanner-cart-transfer-items mb-3">
+              {pendingCartTransfers[0].items.map((item) => (
+                <li key={item.id}>
+                  {item.quantity} x {item.nombre} - ${Number(item.precio_venta * item.quantity).toFixed(2)}
+                </li>
+              ))}
+            </ul>
+            <p className="mb-1 text-muted">Total</p>
+            <p className="h3 mb-4">${Number(pendingCartTransfers[0].totalAmount || 0).toFixed(2)}</p>
+            <button
+              type="button"
+              className="btn btn-dark w-100"
+              disabled={isAcceptingCartTransfer}
+              onClick={() => handleAcceptCartTransfer(pendingCartTransfers[0])}
+            >
+              {isAcceptingCartTransfer ? 'Agregando...' : 'Agregar a la caja'}
+            </button>
+            {pendingCartTransfers.length > 1 ? (
+              <p className="scanner-sync-hint mt-2 mb-0">Hay {pendingCartTransfers.length - 1} pedido(s) mas esperando.</p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }

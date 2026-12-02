@@ -25,6 +25,7 @@ function AuthGate({ children }) {
           onSubmit={actions.submitLogin}
           onQuickAdminLogin={actions.quickLoginAdmin}
           onQuickOperarioLogin={actions.quickLoginOperario}
+          onQuickCaja2Login={actions.quickLoginCaja2}
         />
       );
   }

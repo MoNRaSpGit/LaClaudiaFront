@@ -1,47 +1,19 @@
 import { createSelector, createSlice } from '@reduxjs/toolkit';
 
 const STORAGE_KEY = 'scanner_state_v1';
-const CAJA_IDS = ['caja1', 'caja2'];
-const CAJA_LABELS = {
-  caja1: 'Caja 1',
-  caja2: 'Caja 2'
-};
 let persistTimeoutId = null;
 let persistIdleCallbackId = null;
 let latestPersistPayload = null;
 
-function createEmptyCajaState() {
-  return {
-    scanBarcode: '',
-    scanStatus: 'idle',
-    scanError: '',
-    cartItems: [],
-    lastScannedItemId: null,
-    lastScannedAt: null,
-    liveEditor: null
-  };
-}
-
-function createEmptyCajasState() {
-  return {
-    caja1: createEmptyCajaState(),
-    caja2: createEmptyCajaState()
-  };
-}
-
 const initialState = {
-  activeCajaId: 'caja1',
-  cajas: createEmptyCajasState()
+  scanBarcode: '',
+  scanStatus: 'idle',
+  scanError: '',
+  cartItems: [],
+  lastScannedItemId: null,
+  lastScannedAt: null,
+  liveEditor: null
 };
-
-function extractPersistableCaja(cajaState) {
-  return {
-    cartItems: Array.isArray(cajaState?.cartItems) ? cajaState.cartItems : [],
-    lastScannedItemId: cajaState?.lastScannedItemId || null,
-    lastScannedAt: cajaState?.lastScannedAt || null,
-    liveEditor: cajaState?.liveEditor || null
-  };
-}
 
 function readPersistedScannerState() {
   if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
@@ -59,44 +31,27 @@ function readPersistedScannerState() {
       return null;
     }
 
-    // Migracion desde el formato viejo (un solo carrito, sin Caja 1/Caja 2):
-    // lo que hubiera queda en Caja 1 tal cual, sin perder nada. Caja 2 arranca
-    // vacia.
-    if (!parsed.cajas && Array.isArray(parsed.cartItems)) {
+    // Migracion desde el formato viejo con Caja 1 / Caja 2: lo que hubiera
+    // quedado en Caja 1 se recupera tal cual, lo de Caja 2 se descarta (esa
+    // funcionalidad dejo de existir como carrito local).
+    if (parsed.cajas && typeof parsed.cajas === 'object') {
+      const caja1 = parsed.cajas.caja1 || {};
       return {
-        activeCajaId: 'caja1',
-        cajas: {
-          caja1: {
-            ...createEmptyCajaState(),
-            cartItems: parsed.cartItems || [],
-            lastScannedItemId: parsed.lastScannedItemId || null,
-            lastScannedAt: parsed.lastScannedAt || null,
-            liveEditor: parsed.liveEditor || null
-          },
-          caja2: createEmptyCajaState()
-        }
+        ...initialState,
+        cartItems: Array.isArray(caja1.cartItems) ? caja1.cartItems : [],
+        lastScannedItemId: caja1.lastScannedItemId || null,
+        lastScannedAt: caja1.lastScannedAt || null,
+        liveEditor: caja1.liveEditor || null
       };
     }
 
-    if (parsed.cajas && typeof parsed.cajas === 'object') {
+    if (Array.isArray(parsed.cartItems)) {
       return {
-        activeCajaId: CAJA_IDS.includes(parsed.activeCajaId) ? parsed.activeCajaId : 'caja1',
-        cajas: {
-          caja1: {
-            ...createEmptyCajaState(),
-            ...(parsed.cajas.caja1 || {}),
-            scanStatus: 'idle',
-            scanError: '',
-            scanBarcode: ''
-          },
-          caja2: {
-            ...createEmptyCajaState(),
-            ...(parsed.cajas.caja2 || {}),
-            scanStatus: 'idle',
-            scanError: '',
-            scanBarcode: ''
-          }
-        }
+        ...initialState,
+        cartItems: parsed.cartItems || [],
+        lastScannedItemId: parsed.lastScannedItemId || null,
+        lastScannedAt: parsed.lastScannedAt || null,
+        liveEditor: parsed.liveEditor || null
       };
     }
 
@@ -112,11 +67,10 @@ function persistScannerState(state) {
   }
 
   latestPersistPayload = {
-    activeCajaId: CAJA_IDS.includes(state.activeCajaId) ? state.activeCajaId : 'caja1',
-    cajas: {
-      caja1: extractPersistableCaja(state.cajas?.caja1),
-      caja2: extractPersistableCaja(state.cajas?.caja2)
-    }
+    cartItems: Array.isArray(state.cartItems) ? state.cartItems : [],
+    lastScannedItemId: state.lastScannedItemId || null,
+    lastScannedAt: state.lastScannedAt || null,
+    liveEditor: state.liveEditor || null
   };
 
   if (persistTimeoutId) {
@@ -166,21 +120,12 @@ const scannerSlice = createSlice({
   name: 'scanner',
   initialState: hydratedInitialState,
   reducers: {
-    setActiveCaja(state, action) {
-      const nextCajaId = String(action.payload || '').trim();
-      if (!CAJA_IDS.includes(nextCajaId) || nextCajaId === state.activeCajaId) {
-        return;
-      }
-      state.activeCajaId = nextCajaId;
-      persistScannerState(state);
-    },
     setScanBarcode(state, action) {
-      state.cajas[state.activeCajaId].scanBarcode = action.payload;
+      state.scanBarcode = action.payload;
     },
     setScanLoading(state) {
-      const caja = state.cajas[state.activeCajaId];
-      caja.scanStatus = 'loading';
-      caja.scanError = '';
+      state.scanStatus = 'loading';
+      state.scanError = '';
       persistScannerState(state);
     },
     addScannedProduct(state, action) {
@@ -188,60 +133,56 @@ const scannerSlice = createSlice({
       // lookup, que ya se actualiza solo al editar un producto) - no se pisa
       // con ninguna "correccion" guardada localmente en este dispositivo. Asi
       // el catalogo real (la base) manda siempre, en cualquier caja.
-      const caja = state.cajas[state.activeCajaId];
       const product = action.payload || {};
-      caja.scanStatus = 'ok';
-      caja.scanError = '';
-      caja.scanBarcode = '';
+      state.scanStatus = 'ok';
+      state.scanError = '';
+      state.scanBarcode = '';
 
-      const existing = caja.cartItems.find((item) => String(item.id) === String(product.id));
+      const existing = state.cartItems.find((item) => String(item.id) === String(product.id));
       if (existing) {
         existing.quantity += 1;
         existing.scannedAt = new Date().toISOString();
-        caja.cartItems = [
+        state.cartItems = [
           existing,
-          ...caja.cartItems.filter((entry) => String(entry.id) !== String(existing.id))
+          ...state.cartItems.filter((entry) => String(entry.id) !== String(existing.id))
         ];
-        caja.lastScannedItemId = existing.id;
-        caja.lastScannedAt = existing.scannedAt;
+        state.lastScannedItemId = existing.id;
+        state.lastScannedAt = existing.scannedAt;
         persistScannerState(state);
         return;
       }
 
       const scannedAt = new Date().toISOString();
-      caja.cartItems.unshift({
+      state.cartItems.unshift({
         ...product,
         quantity: 1,
         scannedAt
       });
-      caja.lastScannedItemId = product.id;
-      caja.lastScannedAt = scannedAt;
+      state.lastScannedItemId = product.id;
+      state.lastScannedAt = scannedAt;
       persistScannerState(state);
     },
     setScanError(state, action) {
-      const caja = state.cajas[state.activeCajaId];
-      caja.scanStatus = 'error';
-      caja.scanError = action.payload;
+      state.scanStatus = 'error';
+      state.scanError = action.payload;
       persistScannerState(state);
     },
     decrementCartItem(state, action) {
-      const caja = state.cajas[state.activeCajaId];
       const itemId = String(action.payload);
-      const item = caja.cartItems.find((entry) => String(entry.id) === itemId);
+      const item = state.cartItems.find((entry) => String(entry.id) === itemId);
       if (!item) {
         return;
       }
       item.quantity -= 1;
       if (item.quantity <= 0) {
-        caja.cartItems = caja.cartItems.filter((entry) => String(entry.id) !== itemId);
+        state.cartItems = state.cartItems.filter((entry) => String(entry.id) !== itemId);
       }
       persistScannerState(state);
     },
     updateCartItem(state, action) {
-      const caja = state.cajas[state.activeCajaId];
       const payload = action.payload || {};
       const itemId = String(payload.id || '');
-      const item = caja.cartItems.find((entry) => String(entry.id) === itemId);
+      const item = state.cartItems.find((entry) => String(entry.id) === itemId);
       if (!item) {
         return;
       }
@@ -259,10 +200,9 @@ const scannerSlice = createSlice({
       persistScannerState(state);
     },
     setQuickAddSyncState(state, action) {
-      const caja = state.cajas[state.activeCajaId];
       const payload = action.payload || {};
       const itemId = String(payload.id || '');
-      const item = caja.cartItems.find((entry) => String(entry.id) === itemId);
+      const item = state.cartItems.find((entry) => String(entry.id) === itemId);
       if (!item) {
         return;
       }
@@ -272,7 +212,6 @@ const scannerSlice = createSlice({
       persistScannerState(state);
     },
     reconcileQuickAddProduct(state, action) {
-      const caja = state.cajas[state.activeCajaId];
       const payload = action.payload || {};
       const tempId = String(payload.tempId || '');
       const serverItem = payload.item || null;
@@ -280,52 +219,83 @@ const scannerSlice = createSlice({
         return;
       }
 
-      const optimisticIndex = caja.cartItems.findIndex((entry) => String(entry.id) === tempId);
+      const optimisticIndex = state.cartItems.findIndex((entry) => String(entry.id) === tempId);
       if (optimisticIndex === -1) {
         return;
       }
 
-      const optimisticItem = caja.cartItems[optimisticIndex];
-      const existingServerIndex = caja.cartItems.findIndex(
+      const optimisticItem = state.cartItems[optimisticIndex];
+      const existingServerIndex = state.cartItems.findIndex(
         (entry) => String(entry.id) === String(serverItem.id) && String(entry.id) !== tempId
       );
 
       if (existingServerIndex !== -1) {
-        const existingServerItem = caja.cartItems[existingServerIndex];
+        const existingServerItem = state.cartItems[existingServerIndex];
         existingServerItem.quantity += Number(optimisticItem.quantity || 1);
         existingServerItem.scannedAt = optimisticItem.scannedAt || existingServerItem.scannedAt;
-        caja.cartItems.splice(optimisticIndex, 1);
-        caja.lastScannedItemId = existingServerItem.id;
-        caja.lastScannedAt = existingServerItem.scannedAt || caja.lastScannedAt;
+        state.cartItems.splice(optimisticIndex, 1);
+        state.lastScannedItemId = existingServerItem.id;
+        state.lastScannedAt = existingServerItem.scannedAt || state.lastScannedAt;
         persistScannerState(state);
         return;
       }
 
-      caja.cartItems[optimisticIndex] = {
+      state.cartItems[optimisticIndex] = {
         ...serverItem,
         quantity: Number(optimisticItem.quantity || 1),
         scannedAt: optimisticItem.scannedAt,
         isQuickAddPending: false,
         quickAddSyncError: ''
       };
-      caja.lastScannedItemId = serverItem.id;
-      caja.lastScannedAt = optimisticItem.scannedAt || caja.lastScannedAt;
+      state.lastScannedItemId = serverItem.id;
+      state.lastScannedAt = optimisticItem.scannedAt || state.lastScannedAt;
+      persistScannerState(state);
+    },
+    // Suma al carrito actual items que llegaron de otra caja (ver Caja 2 /
+    // transferencias). A diferencia de addScannedProduct, acepta varios items
+    // de una - si algo ya esta en el carrito por id, suma cantidades en vez de
+    // duplicar la linea.
+    mergeIncomingItems(state, action) {
+      const items = Array.isArray(action.payload) ? action.payload : [];
+      if (!items.length) {
+        return;
+      }
+
+      items.forEach((incoming) => {
+        const incomingId = String(incoming.id || '');
+        const existing = incomingId
+          ? state.cartItems.find((entry) => String(entry.id) === incomingId)
+          : null;
+
+        if (existing) {
+          existing.quantity += Number(incoming.quantity || 1);
+          existing.scannedAt = new Date().toISOString();
+          return;
+        }
+
+        state.cartItems.unshift({
+          ...incoming,
+          quantity: Number(incoming.quantity || 1),
+          scannedAt: new Date().toISOString()
+        });
+      });
+
+      state.lastScannedItemId = state.cartItems[0]?.id || state.lastScannedItemId;
+      state.lastScannedAt = new Date().toISOString();
       persistScannerState(state);
     },
     clearCart(state) {
-      const caja = state.cajas[state.activeCajaId];
-      caja.cartItems = [];
-      caja.scanStatus = 'idle';
-      caja.scanError = '';
-      caja.scanBarcode = '';
-      caja.lastScannedItemId = null;
-      caja.lastScannedAt = null;
+      state.cartItems = [];
+      state.scanStatus = 'idle';
+      state.scanError = '';
+      state.scanBarcode = '';
+      state.lastScannedItemId = null;
+      state.lastScannedAt = null;
       persistScannerState(state);
     },
     setLiveEditor(state, action) {
-      const caja = state.cajas[state.activeCajaId];
       const payload = action.payload || {};
-      caja.liveEditor = {
+      state.liveEditor = {
         type: payload.type || 'manual',
         title: payload.title || '',
         description: payload.description || '',
@@ -334,33 +304,27 @@ const scannerSlice = createSlice({
       persistScannerState(state);
     },
     updateLiveEditorDraft(state, action) {
-      const caja = state.cajas[state.activeCajaId];
-      if (!caja.liveEditor) {
+      if (!state.liveEditor) {
         return;
       }
-      caja.liveEditor.draft = {
-        ...(caja.liveEditor.draft || {}),
+      state.liveEditor.draft = {
+        ...(state.liveEditor.draft || {}),
         ...(action.payload || {})
       };
       persistScannerState(state);
     },
     clearLiveEditor(state) {
-      state.cajas[state.activeCajaId].liveEditor = null;
+      state.liveEditor = null;
       persistScannerState(state);
     },
     resetScannerState() {
-      const nextState = {
-        activeCajaId: 'caja1',
-        cajas: createEmptyCajasState()
-      };
-      persistScannerState(nextState);
-      return nextState;
+      persistScannerState(initialState);
+      return { ...initialState, cartItems: [] };
     }
   }
 });
 
 export const {
-  setActiveCaja,
   setScanBarcode,
   setScanLoading,
   addScannedProduct,
@@ -369,6 +333,7 @@ export const {
   updateCartItem,
   setQuickAddSyncState,
   reconcileQuickAddProduct,
+  mergeIncomingItems,
   clearCart,
   resetScannerState,
   setLiveEditor,
@@ -376,20 +341,10 @@ export const {
   clearLiveEditor
 } = scannerSlice.actions;
 
-export const selectActiveCajaId = (state) => state.scanner.activeCajaId;
-export const selectScannerCartItems = (state) => state.scanner.cajas[state.scanner.activeCajaId].cartItems;
+export const selectScannerCartItems = (state) => state.scanner.cartItems;
 export const selectScannerTotals = createSelector(
   [selectScannerCartItems],
   (cartItems) => calculateTotals(cartItems)
-);
-export const selectCajaSummaries = createSelector(
-  [(state) => state.scanner.cajas, (state) => state.scanner.activeCajaId],
-  (cajas, activeCajaId) => CAJA_IDS.map((cajaId) => ({
-    id: cajaId,
-    label: CAJA_LABELS[cajaId] || cajaId,
-    itemCount: calculateTotals(cajas?.[cajaId]?.cartItems || []).items,
-    isActive: cajaId === activeCajaId
-  }))
 );
 
 export default scannerSlice.reducer;
