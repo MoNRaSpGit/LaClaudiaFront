@@ -11,7 +11,8 @@ import ScannerShiftCloseConfirmModal from './components/ScannerShiftCloseConfirm
 import ScannerShiftOpeningCashModal from './components/ScannerShiftOpeningCashModal';
 import { fetchScannerCustomers, publishScannerLiveState } from './services/scanner.api';
 import {
-  acceptScannerCartTransfer,
+  approveScannerCartTransfer,
+  rejectScannerCartTransfer,
   fetchPendingScannerCartTransfers
 } from './services/scanner.cartTransfers.api';
 import {
@@ -173,47 +174,53 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
     };
   }, [currentUser?.sessionToken, isOperario]);
 
-  async function handleAcceptCartTransfer(transfer) {
+  async function handleApproveCartTransfer(transfer) {
     if (isAcceptingCartTransfer) {
       return;
     }
     setIsAcceptingCartTransfer(true);
     try {
-      await acceptScannerCartTransfer(transfer.id, { token: currentUser?.sessionToken || '' });
-      actions.mergeIncomingCartItems(transfer.items);
+      await approveScannerCartTransfer(transfer.id, { token: currentUser?.sessionToken || '' });
       setPendingCartTransfers((current) => current.filter((entry) => entry.id !== transfer.id));
-      toast.success('Agregado a la caja.', {
-        toastId: `cart-transfer-accepted-${transfer.id}`,
+      toast.success('Aprobado: la venta ya quedo registrada.', {
+        toastId: `cart-transfer-approved-${transfer.id}`,
         autoClose: 1800
       });
     } catch (error) {
-      toast.error(error?.message || 'No se pudo agregar el pedido de Caja 2.', {
+      // "Abrir turno antes de aprobar" u otro error recuperable: la dejamos
+      // en la lista (no se perdio, se puede reintentar apenas se resuelva).
+      toast.error(error?.message || 'No se pudo aprobar el pedido de Caja 2.', {
         toastId: `cart-transfer-error-${transfer.id}`,
         autoClose: 2600
       });
-      // Puede haber sido aceptada ya desde otra sesion: la sacamos de la
-      // lista igual para no dejarla pegada en pantalla.
-      setPendingCartTransfers((current) => current.filter((entry) => entry.id !== transfer.id));
     } finally {
       setIsAcceptingCartTransfer(false);
     }
   }
 
-  async function handleSendCartToCaja1() {
-    const result = await actions.sendCartToCaja1();
-    if (result?.ok) {
-      toast.success('Enviado a Caja 1.', {
-        toastId: `cart-transfer-sent-${Date.now()}`,
-        autoClose: 1800
+  async function handleRejectCartTransfer(transfer) {
+    if (isAcceptingCartTransfer) {
+      return;
+    }
+    if (!window.confirm('¿No aprobar este pedido de Caja 2? Se puede reaprobar despues desde Panel de Control si fue un error.')) {
+      return;
+    }
+    setIsAcceptingCartTransfer(true);
+    try {
+      await rejectScannerCartTransfer(transfer.id, { token: currentUser?.sessionToken || '' });
+      setPendingCartTransfers((current) => current.filter((entry) => entry.id !== transfer.id));
+      toast.info('No aprobado. Queda registrado en Panel de Control.', {
+        toastId: `cart-transfer-rejected-${transfer.id}`,
+        autoClose: 2200
       });
-      focusScannerInput();
-    } else if (result?.code !== 'EMPTY_CART') {
-      toast.error('No se pudo enviar a Caja 1.', {
-        toastId: `cart-transfer-send-error-${Date.now()}`,
+    } catch (error) {
+      toast.error(error?.message || 'No se pudo rechazar el pedido de Caja 2.', {
+        toastId: `cart-transfer-reject-error-${transfer.id}`,
         autoClose: 2600
       });
+    } finally {
+      setIsAcceptingCartTransfer(false);
     }
-    return Boolean(result?.ok);
   }
 
   async function handleOpenShift(shiftType) {
@@ -630,7 +637,31 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
     focusScannerInput();
   }
 
+  // Caja 2 tiene el mismo checkout que Caja 1 (cliente, medio de pago,
+  // puntos), pero en vez de cobrar manda la venta completa a aprobar: no
+  // imprime ticket ni abre cajon aca, eso recien pasa si Caja 1 aprueba.
   const executeCharge = useCallback(async (chargeOptions) => {
+    if (isCaja2) {
+      const transferResult = await actions.sendCartForApproval(chargeOptions);
+      if (transferResult?.ok) {
+        lastChargeAtRef.current = Date.now();
+        setIsCheckoutConfirmOpen(false);
+        setOpenConfirmSignal(0);
+        setConfirmByEnterSignal(0);
+        toast.success('Enviado a aprobar.', {
+          toastId: `scanner-transfer-sent-${Date.now()}`,
+          autoClose: 1800
+        });
+      } else if (transferResult?.code !== 'EMPTY_CART') {
+        toast.error('No se pudo enviar a aprobar.', {
+          toastId: `scanner-transfer-send-error-${Date.now()}`,
+          autoClose: 2600
+        });
+      }
+      focusScannerInput();
+      return Boolean(transferResult?.ok);
+    }
+
     const result = await actions.chargeCart(chargeOptions);
     if (result?.ok) {
       lastChargeAtRef.current = Date.now();
@@ -683,7 +714,7 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
     }
     focusScannerInput();
     return Boolean(result?.ok);
-  }, [actions, focusScannerInput]);
+  }, [actions, focusScannerInput, isCaja2]);
 
   async function handleScanSubmit(rawBarcode = '') {
     const normalizedBarcode = String(rawBarcode || scannerState.scanBarcode || '').trim();
@@ -944,7 +975,6 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
               confirmByEnterSignal={confirmByEnterSignal}
               onConfirmModalOpenChange={setIsCheckoutConfirmOpen}
               isCaja2={isCaja2}
-              onSendToCaja1={handleSendCartToCaja1}
               />
             ) : null}
 
@@ -1047,34 +1077,63 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
         errorMessage={quickAddErrorMessage}
       />
 
-      {pendingCartTransfers.length > 0 ? (
-        <div className="scanner-modal-overlay" role="dialog" aria-modal="true" aria-label="Pedido de Caja 2">
-          <div className="scanner-modal-card">
-            <h2 className="h5 mb-3">Llego un pedido de Caja 2</h2>
-            <p className="mb-1 text-muted">Items</p>
-            <ul className="scanner-cart-transfer-items mb-3">
-              {pendingCartTransfers[0].items.map((item) => (
-                <li key={item.id}>
-                  {item.quantity} x {item.nombre} - ${Number(item.precio_venta * item.quantity).toFixed(2)}
-                </li>
-              ))}
-            </ul>
-            <p className="mb-1 text-muted">Total</p>
-            <p className="h3 mb-4">${Number(pendingCartTransfers[0].totalAmount || 0).toFixed(2)}</p>
-            <button
-              type="button"
-              className="btn btn-dark w-100"
-              disabled={isAcceptingCartTransfer}
-              onClick={() => handleAcceptCartTransfer(pendingCartTransfers[0])}
-            >
-              {isAcceptingCartTransfer ? 'Agregando...' : 'Agregar a la caja'}
-            </button>
-            {pendingCartTransfers.length > 1 ? (
-              <p className="scanner-sync-hint mt-2 mb-0">Hay {pendingCartTransfers.length - 1} pedido(s) mas esperando.</p>
-            ) : null}
+      {pendingCartTransfers.length > 0 ? (() => {
+        const transfer = pendingCartTransfers[0];
+        const paymentMethodLabels = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', cuenta: 'Cuenta corriente' };
+        const customerName = transfer.customerId
+          ? customerOptions.find((customer) => customer.id === transfer.customerId)?.name || `Cliente #${transfer.customerId}`
+          : null;
+
+        return (
+          <div className="scanner-modal-overlay" role="dialog" aria-modal="true" aria-label="Pedido de Caja 2">
+            <div className="scanner-modal-card">
+              <h2 className="h5 mb-3">Llego un pedido de Caja 2</h2>
+              <p className="mb-1 text-muted">Items</p>
+              <ul className="scanner-cart-transfer-items mb-3">
+                {transfer.items.map((item, index) => (
+                  <li key={`${transfer.id}-${index}`}>
+                    {item.quantity} x {item.product_name} - ${Number(item.unit_price * item.quantity).toFixed(2)}
+                  </li>
+                ))}
+              </ul>
+              <p className="mb-1 text-muted">Medio de pago</p>
+              <p className="mb-3">{paymentMethodLabels[transfer.paymentMethod] || transfer.paymentMethod}</p>
+              {customerName ? (
+                <>
+                  <p className="mb-1 text-muted">Cliente</p>
+                  <p className="mb-3">
+                    {customerName}
+                    {transfer.pointsUsed > 0 ? ` - usa ${transfer.pointsUsed} puntos` : ''}
+                  </p>
+                </>
+              ) : null}
+              <p className="mb-1 text-muted">Total</p>
+              <p className="h3 mb-4">${Number(transfer.totalAmount || 0).toFixed(2)}</p>
+              <div className="d-flex gap-2">
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary w-50"
+                  disabled={isAcceptingCartTransfer}
+                  onClick={() => handleRejectCartTransfer(transfer)}
+                >
+                  No aprobar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-dark w-50"
+                  disabled={isAcceptingCartTransfer}
+                  onClick={() => handleApproveCartTransfer(transfer)}
+                >
+                  {isAcceptingCartTransfer ? 'Aprobando...' : 'Aprobar'}
+                </button>
+              </div>
+              {pendingCartTransfers.length > 1 ? (
+                <p className="scanner-sync-hint mt-2 mb-0">Hay {pendingCartTransfers.length - 1} pedido(s) mas esperando.</p>
+              ) : null}
+            </div>
           </div>
-        </div>
-      ) : null}
+        );
+      })() : null}
     </>
   );
 }

@@ -8,6 +8,7 @@ import MovementsPanel from './components/MovementsPanel';
 import RankingPanel from './components/RankingPanel';
 import PaymentFormPanel from './components/PaymentFormPanel';
 import DiagnosticEventsPanel from './components/DiagnosticEventsPanel';
+import CartTransfersHistoryPanel from './components/CartTransfersHistoryPanel';
 import ScannerShiftCloseConfirmModal from '../scanner/components/ScannerShiftCloseConfirmModal';
 import ScannerShiftOpeningCashModal from '../scanner/components/ScannerShiftOpeningCashModal';
 import { openCashDrawerByQz } from '../scanner/services/scanner.qzPrint';
@@ -655,6 +656,8 @@ function PanelControlFeature({ currentUser, onUnauthorized }) {
                 )}
               </>
             )}
+
+            <CartTransfersHistoryPanel currentUser={currentUser} />
           </div>
         </div>
       </div>

@@ -5,7 +5,6 @@ import {
   clearLiveEditor,
   clearCart,
   decrementCartItem,
-  mergeIncomingItems,
   reconcileQuickAddProduct,
   selectScannerTotals,
   setScanBarcode,
@@ -322,27 +321,42 @@ export function useScannerController({ currentUser } = {}) {
     };
   }
 
-  // Caja 2 no cobra: arma el carrito igual que siempre pero en vez de
-  // "Cobrar" manda estos items a Caja 1, que los suma a su propio carrito y
-  // termina de cobrar (ver scanner.cartTransfers.api.js y el popup en
-  // ScannerFeature para el lado de Caja 1).
-  async function sendCartToCaja1() {
+  // Caja 2 tiene las mismas funcionalidades que Caja 1 (cliente, medio de
+  // pago, puntos) pero no cobra directamente: en vez de confirmar la venta,
+  // la manda a aprobar. Caja 1 (o admin) la aprueba o la rechaza; recien ahi
+  // se crea la venta real, con el turno que este abierto en ese momento.
+  async function sendCartForApproval(rawChargeOptions = 'efectivo') {
     const snapshotItems = scannerState.cartItems.map((item) => ({
       id: item.id,
       productId: item.isManual ? null : (item.productId ?? item.id),
       isManual: Boolean(item.isManual),
       nombre: item.nombre,
       precio_venta: Number(item.precio_venta || 0),
-      quantity: Number(item.quantity || 1)
+      quantity: Number(item.quantity || 1),
+      thumbnail_url: item.thumbnail_url || null
     }));
 
     if (!snapshotItems.length) {
+      dispatch(clearCart());
       return { ok: false, code: 'EMPTY_CART' };
     }
 
+    const chargeOptions = typeof rawChargeOptions === 'string'
+      ? { paymentMethod: rawChargeOptions }
+      : (rawChargeOptions || {});
+    const paymentMethod = normalizePaymentMethod(chargeOptions.paymentMethod);
+    const normalizedCustomerId = Number(chargeOptions.customerId);
+    const customerId = Number.isInteger(normalizedCustomerId) && normalizedCustomerId > 0
+      ? normalizedCustomerId
+      : null;
+    const normalizedPointsToUse = Number(chargeOptions.pointsToUse);
+    const pointsToUse = customerId && Number.isInteger(normalizedPointsToUse) && normalizedPointsToUse > 0
+      ? normalizedPointsToUse
+      : 0;
+
     try {
       await sendScannerCartTransfer(
-        { items: snapshotItems },
+        { paymentMethod, customerId, pointsToUse, items: snapshotItems },
         { token: currentUser?.sessionToken || '' }
       );
       dispatch(clearCart());
@@ -423,7 +437,6 @@ export function useScannerController({ currentUser } = {}) {
   }, [currentUser?.sessionToken, refreshShiftState]);
 
   const addOneToCart = useCallback((item) => dispatch(addScannedProduct(item)), [dispatch]);
-  const mergeIncomingCartItems = useCallback((items) => dispatch(mergeIncomingItems(items)), [dispatch]);
   const removeOneFromCart = useCallback((id) => dispatch(decrementCartItem(id)), [dispatch]);
   const setScanBarcodeValue = useCallback((value) => dispatch(setScanBarcode(value)), [dispatch]);
   const clearScanErrorNow = useCallback(() => dispatch(setScanError('')), [dispatch]);
@@ -481,10 +494,9 @@ export function useScannerController({ currentUser } = {}) {
       addManualProduct,
       addQuickBarcodeProduct,
       chargeCart,
-      sendCartToCaja1,
+      sendCartForApproval,
       addOneToCart,
       removeOneFromCart,
-      mergeIncomingCartItems,
       applyCartItemEdit,
       setScanBarcode: setScanBarcodeValue,
       clearScanError: clearScanErrorNow,

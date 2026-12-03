@@ -3,7 +3,6 @@ import scannerReducer, {
   addScannedProduct,
   clearCart,
   decrementCartItem,
-  mergeIncomingItems,
   resetScannerState,
   selectScannerTotals,
   updateCartItem
@@ -87,44 +86,6 @@ describe('scannerSlice - carrito', () => {
 
     expect(state.cartItems).toHaveLength(0);
     expect(state.liveEditor).toBeNull();
-  });
-});
-
-describe('scannerSlice - mergeIncomingItems (pedido recibido de Caja 2)', () => {
-  it('agrega items nuevos al carrito actual', () => {
-    let state = scannerReducer(undefined, { type: 'init' });
-    state = scannerReducer(state, addScannedProduct(createProduct({ id: 1, nombre: 'Yerba', precio_venta: 100 })));
-
-    state = scannerReducer(state, mergeIncomingItems([
-      { id: 'transfer-item-0', productId: 55, isManual: false, nombre: 'Gaseosa', precio_venta: 80, quantity: 2 }
-    ]));
-
-    expect(state.cartItems).toHaveLength(2);
-    expect(state.cartItems.find((item) => item.id === 'transfer-item-0').quantity).toBe(2);
-    // Lo que ya estaba en el carrito (Yerba) sigue intacto.
-    expect(state.cartItems.find((item) => item.id === 1).quantity).toBe(1);
-  });
-
-  it('si el mismo producto ya esta en el carrito, suma cantidades en vez de duplicar la linea', () => {
-    let state = scannerReducer(undefined, { type: 'init' });
-    state = scannerReducer(state, addScannedProduct(createProduct({ id: 55, nombre: 'Gaseosa', precio_venta: 80 })));
-
-    state = scannerReducer(state, mergeIncomingItems([
-      { id: 55, productId: 55, isManual: false, nombre: 'Gaseosa', precio_venta: 80, quantity: 3 }
-    ]));
-
-    expect(state.cartItems).toHaveLength(1);
-    expect(state.cartItems[0].quantity).toBe(4);
-  });
-
-  it('no hace nada si la lista de items viene vacia', () => {
-    let state = scannerReducer(undefined, { type: 'init' });
-    state = scannerReducer(state, addScannedProduct(createProduct({ id: 1 })));
-    const before = state;
-
-    state = scannerReducer(state, mergeIncomingItems([]));
-
-    expect(state).toEqual(before);
   });
 });
 

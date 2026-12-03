@@ -94,23 +94,33 @@ async function mockBackend(page, { pendingTransfers = [] } = {}) {
     await fulfillJson(route, 200, { ok: true, transfer: { id: 1 } });
   });
 
-  const acceptedIds = new Set();
+  const processedIds = new Set();
   await page.route('**/api/scanner/cart-transfers/pending', async (route) => {
-    const transfers = pendingTransfers.filter((transfer) => !acceptedIds.has(transfer.id));
+    const transfers = pendingTransfers.filter((transfer) => !processedIds.has(transfer.id));
     await fulfillJson(route, 200, { ok: true, transfers });
   });
 
-  const acceptRequests = [];
-  await page.route('**/api/scanner/cart-transfers/*/accept', async (route) => {
-    acceptRequests.push(route.request().url());
-    const match = route.request().url().match(/cart-transfers\/(\d+)\/accept/);
+  const approveRequests = [];
+  await page.route('**/api/scanner/cart-transfers/*/approve', async (route) => {
+    approveRequests.push(route.request().url());
+    const match = route.request().url().match(/cart-transfers\/(\d+)\/approve/);
     if (match) {
-      acceptedIds.add(Number(match[1]));
+      processedIds.add(Number(match[1]));
+    }
+    await fulfillJson(route, 200, { ok: true, id: 1, saleId: 900 });
+  });
+
+  const rejectRequests = [];
+  await page.route('**/api/scanner/cart-transfers/*/reject', async (route) => {
+    rejectRequests.push(route.request().url());
+    const match = route.request().url().match(/cart-transfers\/(\d+)\/reject/);
+    if (match) {
+      processedIds.add(Number(match[1]));
     }
     await fulfillJson(route, 200, { ok: true, id: 1 });
   });
 
-  return { transferRequests, acceptRequests };
+  return { transferRequests, approveRequests, rejectRequests };
 }
 
 async function addManualProduct(page, price) {
@@ -122,57 +132,81 @@ async function addManualProduct(page, price) {
   await page.getByRole('button', { name: 'Agregar' }).click();
 }
 
-test.describe('Caja 2 envia el carrito a Caja 1', () => {
-  test('Caja 2 arma el carrito, lo envia y le queda vacio (sin pedir cliente ni medio de pago)', async ({ page }) => {
+test.describe('Caja 2 arma una venta completa y la manda a aprobar', () => {
+  test('mismo checkout que Caja 1 (cliente, medio de pago); al confirmar manda a aprobar y el carrito queda vacio', async ({ page }) => {
     const { transferRequests } = await mockBackend(page);
 
     await page.goto('/');
     await page.getByRole('button', { name: /Entrar como Caja 2/i }).click();
 
     await addManualProduct(page, 300);
-    await expect(page.getByRole('button', { name: 'Enviar a Caja 1' })).toBeVisible();
+    await page.getByRole('button', { name: 'Enviar a aprobar' }).click();
+    await expect(page.getByRole('dialog', { name: 'Enviar a aprobar' })).toBeVisible();
 
-    // Caja 2 nunca ve selector de cliente ni medio de pago.
-    await expect(page.getByText('Medio de cobro')).toHaveCount(0);
+    // Mismo checkout completo que Caja 1: elige medio de pago y pone cuanto paga.
+    await page.locator('#scanner-cash-received').fill('300');
+    await page.getByRole('button', { name: 'Enviar a aprobar' }).last().click();
 
-    await page.getByRole('button', { name: 'Enviar a Caja 1' }).click();
-    await expect(page.getByText('Enviado a Caja 1.')).toBeVisible();
+    await expect(page.getByText('Enviado a aprobar.')).toBeVisible();
 
     expect(transferRequests).toHaveLength(1);
+    expect(transferRequests[0].paymentMethod).toBe('efectivo');
     expect(transferRequests[0].items).toHaveLength(1);
     expect(transferRequests[0].items[0].precio_venta).toBe(300);
 
-    // El carrito de Caja 2 queda vacio: no hay boton de enviar ni cobrar.
-    await expect(page.getByRole('button', { name: 'Enviar a Caja 1' })).toHaveCount(0);
+    // El carrito de Caja 2 queda vacio: no hay mas boton para enviar.
+    await expect(page.getByRole('button', { name: 'Enviar a aprobar' })).toHaveCount(0);
   });
 });
 
-test.describe('Caja 1 recibe el pedido de Caja 2', () => {
-  test('aparece el pop-up con los items y el total, y "Agregar a la caja" lo suma al carrito de Caja 1', async ({ page }) => {
-    const pendingTransfer = {
+test.describe('Caja 1 aprueba o rechaza el pedido de Caja 2', () => {
+  function buildPendingTransfer(overrides = {}) {
+    return {
       id: 42,
       items: [
-        { id: 'manual-line-1', productId: null, isManual: true, nombre: 'Pan', precio_venta: 50, quantity: 2 }
+        { product_id: null, is_manual: 1, product_name: 'Pan', unit_price: 50, quantity: 2, line_total: 100 }
       ],
       totalAmount: 100,
-      status: 'pending'
+      paymentMethod: 'efectivo',
+      customerId: null,
+      pointsUsed: 0,
+      status: 'pending',
+      ...overrides
     };
-    const { acceptRequests } = await mockBackend(page, { pendingTransfers: [pendingTransfer] });
+  }
+
+  test('aparece el pop-up con items, medio de pago y total; "Aprobar" crea la venta', async ({ page }) => {
+    const { approveRequests } = await mockBackend(page, { pendingTransfers: [buildPendingTransfer()] });
 
     await page.goto('/');
     await page.getByRole('button', { name: /Entrar como Operario/i }).click();
 
     await expect(page.getByText('Llego un pedido de Caja 2')).toBeVisible();
     await expect(page.getByText('2 x Pan - $100.00')).toBeVisible();
+    await expect(page.getByText('Efectivo')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Agregar a la caja' }).click();
+    await page.getByRole('button', { name: 'Aprobar', exact: true }).click();
 
-    await expect(page.getByText('Agregado a la caja.')).toBeVisible();
-    expect(acceptRequests).toHaveLength(1);
-    expect(acceptRequests[0]).toContain('/cart-transfers/42/accept');
-
-    // El pop-up se cierra y el item quedo sumado al carrito de Caja 1.
+    await expect(page.getByText('Aprobado: la venta ya quedo registrada.')).toBeVisible();
+    expect(approveRequests).toHaveLength(1);
+    expect(approveRequests[0]).toContain('/cart-transfers/42/approve');
     await expect(page.getByText('Llego un pedido de Caja 2')).toHaveCount(0);
-    await expect(page.getByText('Pan')).toBeVisible();
+  });
+
+  test('"No aprobar" pide confirmacion y rechaza sin crear venta', async ({ page }) => {
+    const { rejectRequests, approveRequests } = await mockBackend(page, { pendingTransfers: [buildPendingTransfer()] });
+
+    page.on('dialog', (dialog) => dialog.accept());
+
+    await page.goto('/');
+    await page.getByRole('button', { name: /Entrar como Operario/i }).click();
+
+    await expect(page.getByText('Llego un pedido de Caja 2')).toBeVisible();
+    await page.getByRole('button', { name: 'No aprobar' }).click();
+
+    await expect(page.getByText('No aprobado. Queda registrado en Panel de Control.')).toBeVisible();
+    expect(rejectRequests).toHaveLength(1);
+    expect(approveRequests).toHaveLength(0);
+    await expect(page.getByText('Llego un pedido de Caja 2')).toHaveCount(0);
   });
 });

@@ -251,39 +251,6 @@ const scannerSlice = createSlice({
       state.lastScannedAt = optimisticItem.scannedAt || state.lastScannedAt;
       persistScannerState(state);
     },
-    // Suma al carrito actual items que llegaron de otra caja (ver Caja 2 /
-    // transferencias). A diferencia de addScannedProduct, acepta varios items
-    // de una - si algo ya esta en el carrito por id, suma cantidades en vez de
-    // duplicar la linea.
-    mergeIncomingItems(state, action) {
-      const items = Array.isArray(action.payload) ? action.payload : [];
-      if (!items.length) {
-        return;
-      }
-
-      items.forEach((incoming) => {
-        const incomingId = String(incoming.id || '');
-        const existing = incomingId
-          ? state.cartItems.find((entry) => String(entry.id) === incomingId)
-          : null;
-
-        if (existing) {
-          existing.quantity += Number(incoming.quantity || 1);
-          existing.scannedAt = new Date().toISOString();
-          return;
-        }
-
-        state.cartItems.unshift({
-          ...incoming,
-          quantity: Number(incoming.quantity || 1),
-          scannedAt: new Date().toISOString()
-        });
-      });
-
-      state.lastScannedItemId = state.cartItems[0]?.id || state.lastScannedItemId;
-      state.lastScannedAt = new Date().toISOString();
-      persistScannerState(state);
-    },
     clearCart(state) {
       state.cartItems = [];
       state.scanStatus = 'idle';
@@ -333,7 +300,6 @@ export const {
   updateCartItem,
   setQuickAddSyncState,
   reconcileQuickAddProduct,
-  mergeIncomingItems,
   clearCart,
   resetScannerState,
   setLiveEditor,

@@ -14,8 +14,21 @@ export async function fetchPendingScannerCartTransfers({ token } = {}) {
   });
 }
 
-export async function acceptScannerCartTransfer(transferId, { token } = {}) {
-  return fetchJson(`${apiUrl}/api/scanner/cart-transfers/${Number(transferId)}/accept`, {
+export async function fetchScannerCartTransfersHistory({ token } = {}) {
+  return fetchJson(`${apiUrl}/api/scanner/cart-transfers/history`, {
+    headers: buildHeaders({ token })
+  });
+}
+
+export async function approveScannerCartTransfer(transferId, { token } = {}) {
+  return fetchJson(`${apiUrl}/api/scanner/cart-transfers/${Number(transferId)}/approve`, {
+    method: 'PATCH',
+    headers: buildHeaders({ token })
+  });
+}
+
+export async function rejectScannerCartTransfer(transferId, { token } = {}) {
+  return fetchJson(`${apiUrl}/api/scanner/cart-transfers/${Number(transferId)}/reject`, {
     method: 'PATCH',
     headers: buildHeaders({ token })
   });
