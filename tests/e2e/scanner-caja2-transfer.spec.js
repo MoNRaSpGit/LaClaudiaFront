@@ -47,7 +47,7 @@ async function fulfillJson(route, status, body) {
 // A diferencia del mock de otros specs (login fijo a operario), este login
 // devuelve el rol segun el usuario que se mande - hace falta para loguear
 // como Caja 2 o como Operario en el mismo helper.
-async function mockBackend(page, { pendingTransfers = [] } = {}) {
+async function mockBackend(page, { pendingTransfers = [], customers = [] } = {}) {
   await page.route('**/api/**', async (route) => {
     await fulfillJson(route, 200, { ok: true });
   });
@@ -76,7 +76,7 @@ async function mockBackend(page, { pendingTransfers = [] } = {}) {
   });
 
   await page.route('**/api/scanner/customers', async (route) => {
-    await fulfillJson(route, 200, { customers: [] });
+    await fulfillJson(route, 200, { customers });
   });
 
   await page.route('**/api/scanner/live-state', async (route) => {
@@ -167,6 +167,31 @@ test.describe('Caja 2 arma una venta completa y la manda a aprobar', () => {
 
     // El carrito de Caja 2 queda vacio: no hay mas boton para enviar.
     await expect(page.getByRole('button', { name: 'Enviar a aprobar' })).toHaveCount(0);
+  });
+
+  test('puede buscar y elegir un cliente, tanto para puntos como para cuenta corriente', async ({ page }) => {
+    const { transferRequests } = await mockBackend(page, {
+      customers: [
+        { id: 5, name: 'Juan Perez', debtTotal: 0, loyaltyPointsBalance: 100, allowsAccountSales: true }
+      ]
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: /Entrar como Caja 2/i }).click();
+
+    await addManualProduct(page, 300);
+    await page.getByRole('button', { name: 'Enviar a aprobar' }).click();
+
+    // Busca el cliente igual que Caja 1 (combobox por nombre/cedula).
+    await page.getByLabel('Cliente (opcional)').fill('Juan');
+    await page.locator('.scanner-customer-combobox-option', { hasText: 'Juan Perez' }).first().click();
+
+    await page.locator('#scanner-cash-received').fill('300');
+    await page.getByRole('button', { name: 'Enviar a aprobar' }).last().click();
+
+    await expect(page.getByText('Enviado a aprobar.')).toBeVisible();
+    expect(transferRequests).toHaveLength(1);
+    expect(transferRequests[0].customerId).toBe(5);
   });
 });
 
