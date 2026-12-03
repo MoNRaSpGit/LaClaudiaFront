@@ -107,7 +107,18 @@ async function mockBackend(page, { pendingTransfers = [] } = {}) {
     if (match) {
       processedIds.add(Number(match[1]));
     }
-    await fulfillJson(route, 200, { ok: true, id: 1, saleId: 900 });
+    await fulfillJson(route, 200, {
+      ok: true,
+      id: 1,
+      saleId: 900,
+      items: pendingTransfers[0]?.items || [],
+      totalAmount: pendingTransfers[0]?.totalAmount || 0,
+      paymentMethod: pendingTransfers[0]?.paymentMethod || 'efectivo',
+      customerId: pendingTransfers[0]?.customerId || null,
+      pointsUsed: pendingTransfers[0]?.pointsUsed || 0,
+      pointsEarned: 0,
+      createdAt: new Date().toISOString()
+    });
   });
 
   const rejectRequests = [];

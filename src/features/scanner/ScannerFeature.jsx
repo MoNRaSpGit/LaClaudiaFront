@@ -180,12 +180,30 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
     }
     setIsAcceptingCartTransfer(true);
     try {
-      await approveScannerCartTransfer(transfer.id, { token: currentUser?.sessionToken || '' });
+      const result = await approveScannerCartTransfer(transfer.id, { token: currentUser?.sessionToken || '' });
       setPendingCartTransfers((current) => current.filter((entry) => entry.id !== transfer.id));
       toast.success('Aprobado: la venta ya quedo registrada.', {
         toastId: `cart-transfer-approved-${transfer.id}`,
         autoClose: 1800
       });
+
+      // Misma impresion/apertura de cajon que si Caja 1 hubiera cobrado ella
+      // misma: recien ahora la venta es real, no tiene sentido antes.
+      const ticket = {
+        externalId: `caja2-transfer-${result?.id ?? transfer.id}`,
+        chargedAtIso: result?.createdAt || new Date().toISOString(),
+        operatorName: currentUser?.display_name || currentUser?.username || 'Operario',
+        customerId: result?.customerId ?? transfer.customerId,
+        pointsUsed: result?.pointsUsed ?? transfer.pointsUsed,
+        pointsEarned: result?.pointsEarned || 0,
+        items: (result?.items || transfer.items || []).map((item) => ({
+          nombre: item.product_name,
+          precio_venta: Number(item.unit_price || 0),
+          quantity: Number(item.quantity || 1)
+        })),
+        total: result?.totalAmount ?? transfer.totalAmount
+      };
+      await printTicketAndOpenDrawer(ticket, result?.paymentMethod ?? transfer.paymentMethod);
     } catch (error) {
       // "Abrir turno antes de aprobar" u otro error recuperable: la dejamos
       // en la lista (no se perdio, se puede reintentar apenas se resuelva).
@@ -637,9 +655,47 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
     focusScannerInput();
   }
 
+  // Comun a "cobrar en Caja 1" y a "aprobar un pedido de Caja 2": imprime el
+  // ticket y abre el cajon si corresponde (no con tarjeta/cuenta, ni si los
+  // puntos ya cubrieron toda la compra).
+  const printTicketAndOpenDrawer = useCallback(async (ticket, paymentMethod) => {
+    const ticketPayload = {
+      ...ticket,
+      storeName: 'Super Nova'
+    };
+
+    try {
+      await printSaleTicketByQz(ticketPayload);
+      const remainingAfterPoints = Number(ticket?.total || 0) - Number(ticket?.pointsUsed || 0);
+      if (paymentMethod !== 'tarjeta' && paymentMethod !== 'cuenta' && remainingAfterPoints > 0) {
+        try {
+          await openCashDrawerByQz();
+        } catch (drawerError) {
+          toast.warn(`No se pudo abrir el cajon: ${drawerError?.message || 'Error de QZ.'}`, {
+            toastId: `scanner-drawer-open-fail-${Date.now()}`,
+            autoClose: 2600
+          });
+        }
+      }
+    } catch (error) {
+      try {
+        await printSaleTicket(ticketPayload);
+        toast.warn('QZ fallo, se abrio impresion del navegador como respaldo.', {
+          toastId: `scanner-print-fallback-${Date.now()}`,
+          autoClose: 2600
+        });
+      } catch {
+        toast.error(`No se pudo imprimir: ${error?.message || 'Error de QZ.'}`, {
+          toastId: `scanner-print-fail-${Date.now()}`,
+          autoClose: 3200
+        });
+      }
+    }
+  }, []);
+
   // Caja 2 tiene el mismo checkout que Caja 1 (cliente, medio de pago,
   // puntos), pero en vez de cobrar manda la venta completa a aprobar: no
-  // imprime ticket ni abre cajon aca, eso recien pasa si Caja 1 aprueba.
+  // imprime ticket ni abre cajon aca, eso recien pasa cuando Caja 1 aprueba.
   const executeCharge = useCallback(async (chargeOptions) => {
     if (isCaja2) {
       const transferResult = await actions.sendCartForApproval(chargeOptions);
@@ -673,48 +729,11 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
         autoClose: 1800
       });
 
-      const ticketPayload = {
-        ...result.ticket,
-        storeName: 'Super Nova'
-      };
-
-      try {
-        await printSaleTicketByQz(ticketPayload);
-        // Con tarjeta o a cuenta no entra/sale efectivo: no tiene sentido abrir el cajon.
-        // Tampoco si los puntos ya cubrieron toda la compra (no entro plata real).
-        const remainingAfterPoints = Number(result.ticket?.total || 0) - Number(result.ticket?.pointsUsed || 0);
-        if (
-          chargeOptions?.paymentMethod !== 'tarjeta'
-          && chargeOptions?.paymentMethod !== 'cuenta'
-          && remainingAfterPoints > 0
-        ) {
-          try {
-            await openCashDrawerByQz();
-          } catch (drawerError) {
-            toast.warn(`No se pudo abrir el cajon: ${drawerError?.message || 'Error de QZ.'}`, {
-              toastId: `scanner-drawer-open-fail-${Date.now()}`,
-              autoClose: 2600
-            });
-          }
-        }
-      } catch (error) {
-        try {
-          await printSaleTicket(ticketPayload);
-          toast.warn('QZ fallo, se abrio impresion del navegador como respaldo.', {
-            toastId: `scanner-print-fallback-${Date.now()}`,
-            autoClose: 2600
-          });
-        } catch {
-          toast.error(`No se pudo imprimir: ${error?.message || 'Error de QZ.'}`, {
-            toastId: `scanner-print-fail-${Date.now()}`,
-            autoClose: 3200
-          });
-        }
-      }
+      await printTicketAndOpenDrawer(result.ticket, chargeOptions?.paymentMethod);
     }
     focusScannerInput();
     return Boolean(result?.ok);
-  }, [actions, focusScannerInput, isCaja2]);
+  }, [actions, focusScannerInput, isCaja2, printTicketAndOpenDrawer]);
 
   async function handleScanSubmit(rawBarcode = '') {
     const normalizedBarcode = String(rawBarcode || scannerState.scanBarcode || '').trim();
