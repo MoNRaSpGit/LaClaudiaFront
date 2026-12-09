@@ -280,6 +280,8 @@ export function useScannerController({ currentUser } = {}) {
     // poder mostrar una estimacion en el ticket impreso de inmediato - el
     // saldo real de puntos lo termina de fijar el backend al sincronizar.
     const estimatedPointsEarned = customerId ? Math.round((saleTotal - pointsToUse) / 100) : 0;
+    const normalizedChangeDue = Number(chargeOptions.changeDue);
+    const changeDue = Number.isFinite(normalizedChangeDue) ? normalizedChangeDue : null;
     const payload = {
       externalId,
       userId: currentUser?.id || null,
@@ -314,6 +316,7 @@ export function useScannerController({ currentUser } = {}) {
         customerId,
         pointsUsed: pointsToUse,
         pointsEarned: estimatedPointsEarned,
+        changeDue,
         shiftId: shiftSnapshot.shiftState.activeShift.id,
         items: snapshotItems,
         total: saleTotal

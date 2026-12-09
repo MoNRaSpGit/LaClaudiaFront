@@ -31,7 +31,8 @@ function buildReceiptHtml({
   items = [],
   total = 0,
   pointsUsed = 0,
-  pointsEarned = 0
+  pointsEarned = 0,
+  changeDue = null
 }) {
   const rows = items
     .map((item) => {
@@ -145,6 +146,13 @@ function buildReceiptHtml({
     <span class="total-label">TOTAL</span>
     <span class="total-value">$${money(total - pointsUsed)}</span>
   </div>
+
+  ${Number.isFinite(Number(changeDue)) && Number(changeDue) >= 0 ? `
+  <div class="total" style="font-size:13px;">
+    <span class="total-label">CAMBIO</span>
+    <span class="total-value">$${money(changeDue)}</span>
+  </div>
+  ` : ''}
 
   ${pointsEarned > 0 ? `
   <div class="center meta" style="margin-top:1mm;">Ganaste ${Math.round(pointsEarned)} puntos</div>
