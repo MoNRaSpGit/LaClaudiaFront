@@ -356,10 +356,12 @@ export function useScannerController({ currentUser } = {}) {
     const pointsToUse = customerId && Number.isInteger(normalizedPointsToUse) && normalizedPointsToUse > 0
       ? normalizedPointsToUse
       : 0;
+    const normalizedChangeDue = Number(chargeOptions.changeDue);
+    const changeDue = Number.isFinite(normalizedChangeDue) ? normalizedChangeDue : null;
 
     try {
       await sendScannerCartTransfer(
-        { paymentMethod, customerId, pointsToUse, items: snapshotItems },
+        { paymentMethod, customerId, pointsToUse, changeDue, items: snapshotItems },
         { token: currentUser?.sessionToken || '' }
       );
       dispatch(clearCart());
