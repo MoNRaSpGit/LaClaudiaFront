@@ -87,7 +87,11 @@ function buildRawTicket(ticket = {}) {
     lines.push(`${padLine('Puntos usados', `-$${money(pointsUsed)}`)}\n`);
   }
   lines.push(`${padLine('TOTAL', `$${money(Number(ticket.total || 0) - pointsUsed)}`)}\n`);
+  const cashReceived = Number(ticket.cashReceived);
   const changeDue = Number(ticket.changeDue);
+  if (Number.isFinite(cashReceived) && cashReceived >= 0) {
+    lines.push(`${padLine('EFECTIVO', `$${money(cashReceived)}`)}\n`);
+  }
   if (Number.isFinite(changeDue) && changeDue >= 0) {
     lines.push(`${padLine('CAMBIO', `$${money(changeDue)}`)}\n`);
   }

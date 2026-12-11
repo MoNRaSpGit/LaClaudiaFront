@@ -84,6 +84,7 @@ function ScannerCheckout({
       customerId: selectedCustomerId ? Number(selectedCustomerId) : null,
       pointsToUse,
       // Solo tiene sentido con efectivo; en tarjeta/cuenta no hay vuelto.
+      cashReceived: isCashPayment && hasValidCashReceived ? parsedCashReceived : null,
       changeDue: isCashPayment && hasValidCashReceived ? changeDue : null
     });
     setIsSubmitting(false);
@@ -95,7 +96,7 @@ function ScannerCheckout({
       setPointsToUseInput('');
       setCashReceivedInput('');
     }
-  }, [changeDue, hasValidCashReceived, isCashPayment, isChargeBlocked, isCashInsufficient, isCashMissing, isMissingCustomer, isPointsOverLimit, isSubmitting, onCharge, paymentMethod, pointsToUse, selectedCustomerId]);
+  }, [changeDue, hasValidCashReceived, isCashPayment, isChargeBlocked, isCashInsufficient, isCashMissing, isMissingCustomer, isPointsOverLimit, isSubmitting, onCharge, parsedCashReceived, paymentMethod, pointsToUse, selectedCustomerId]);
 
   const handleSelectCustomer = useCallback((customer) => {
     setSelectedCustomerId(String(customer.id));

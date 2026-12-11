@@ -197,6 +197,7 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
         pointsUsed: result?.pointsUsed ?? transfer.pointsUsed,
         pointsEarned: result?.pointsEarned || 0,
         changeDue: result?.changeDue ?? transfer.changeDue ?? null,
+        cashReceived: result?.cashReceived ?? transfer.cashReceived ?? null,
         items: (result?.items || transfer.items || []).map((item) => ({
           nombre: item.product_name,
           precio_venta: Number(item.unit_price || 0),

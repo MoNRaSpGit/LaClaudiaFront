@@ -282,6 +282,8 @@ export function useScannerController({ currentUser } = {}) {
     const estimatedPointsEarned = customerId ? Math.round((saleTotal - pointsToUse) / 100) : 0;
     const normalizedChangeDue = Number(chargeOptions.changeDue);
     const changeDue = Number.isFinite(normalizedChangeDue) ? normalizedChangeDue : null;
+    const normalizedCashReceived = Number(chargeOptions.cashReceived);
+    const cashReceived = Number.isFinite(normalizedCashReceived) ? normalizedCashReceived : null;
     const payload = {
       externalId,
       userId: currentUser?.id || null,
@@ -317,6 +319,7 @@ export function useScannerController({ currentUser } = {}) {
         pointsUsed: pointsToUse,
         pointsEarned: estimatedPointsEarned,
         changeDue,
+        cashReceived,
         shiftId: shiftSnapshot.shiftState.activeShift.id,
         items: snapshotItems,
         total: saleTotal
@@ -358,10 +361,12 @@ export function useScannerController({ currentUser } = {}) {
       : 0;
     const normalizedChangeDue = Number(chargeOptions.changeDue);
     const changeDue = Number.isFinite(normalizedChangeDue) ? normalizedChangeDue : null;
+    const normalizedCashReceived = Number(chargeOptions.cashReceived);
+    const cashReceived = Number.isFinite(normalizedCashReceived) ? normalizedCashReceived : null;
 
     try {
       await sendScannerCartTransfer(
-        { paymentMethod, customerId, pointsToUse, changeDue, items: snapshotItems },
+        { paymentMethod, customerId, pointsToUse, changeDue, cashReceived, items: snapshotItems },
         { token: currentUser?.sessionToken || '' }
       );
       dispatch(clearCart());
