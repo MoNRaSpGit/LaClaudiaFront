@@ -20,6 +20,7 @@ const DENOMINATIONS = [
 ];
 
 const RECOUNT_COUNTS_STORAGE_KEY = 'recount_counts_v1';
+const RECOUNT_SHIFT_ID_STORAGE_KEY = 'recount_shift_id_v1';
 
 function createEmptyCounts() {
   return DENOMINATIONS.reduce((acc, denom) => {
@@ -56,6 +57,30 @@ function persistCounts(counts) {
 function clearPersistedCounts() {
   try {
     window.localStorage.removeItem(RECOUNT_COUNTS_STORAGE_KEY);
+  } catch (_error) {
+    // Nada para limpiar si localStorage no esta disponible.
+  }
+}
+
+// El conteo guardado va atado al turno activo en el que se cargo: si cambia
+// (se cerro ese turno, se abrio otro) el conteo anterior ya no tiene sentido
+// y se descarta solo, sin que haga falta "Reiniciar" a mano.
+function readPersistedShiftId() {
+  try {
+    const raw = window.localStorage.getItem(RECOUNT_SHIFT_ID_STORAGE_KEY);
+    return raw ? Number(raw) : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function persistShiftId(shiftId) {
+  try {
+    if (shiftId) {
+      window.localStorage.setItem(RECOUNT_SHIFT_ID_STORAGE_KEY, String(shiftId));
+    } else {
+      window.localStorage.removeItem(RECOUNT_SHIFT_ID_STORAGE_KEY);
+    }
   } catch (_error) {
     // Nada para limpiar si localStorage no esta disponible.
   }
@@ -104,6 +129,13 @@ function RecountFeature({ currentUser, onUnauthorized }) {
         }
         const activeShift = result?.shiftState?.activeShift || null;
         setActiveShiftLabel(activeShift?.shiftLabel || '');
+
+        const activeShiftId = activeShift?.id || null;
+        if (activeShiftId !== readPersistedShiftId()) {
+          setCounts(createEmptyCounts());
+          clearPersistedCounts();
+          persistShiftId(activeShiftId);
+        }
       } catch (_error) {
         if (isMounted) {
           setActiveShiftLabel('');
