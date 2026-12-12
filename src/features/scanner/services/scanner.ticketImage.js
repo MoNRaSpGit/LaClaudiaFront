@@ -357,5 +357,5 @@ export async function renderSaleTicketPng(ticket = {}) {
     data[i + 3] = 255;
   }
   outCtx.putImageData(pixels, 0, 0);
-  return out.toDataURL('image/png');
+  return out.toDataURL('image/png').split(',')[1];
 }

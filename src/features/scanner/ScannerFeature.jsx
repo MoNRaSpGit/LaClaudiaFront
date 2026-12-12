@@ -661,9 +661,15 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
   // ticket y abre el cajon si corresponde (no con tarjeta/cuenta, ni si los
   // puntos ya cubrieron toda la compra).
   const printTicketAndOpenDrawer = useCallback(async (ticket, paymentMethod) => {
+    // El ticket nuevo solo muestra el recuadro de cliente si es una venta a
+    // cuenta corriente con cliente registrado - nunca en una venta normal.
+    const customerName = ticket?.customerId
+      ? customerOptions.find((customer) => customer.id === ticket.customerId)?.name || `Cliente #${ticket.customerId}`
+      : '';
     const ticketPayload = {
       ...ticket,
-      storeName: 'Super Nova'
+      storeName: 'Super Nova',
+      customerName
     };
 
     try {
@@ -693,7 +699,7 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
         });
       }
     }
-  }, []);
+  }, [customerOptions]);
 
   // Caja 2 tiene el mismo checkout que Caja 1 (cliente, medio de pago,
   // puntos), pero en vez de cobrar manda la venta completa a aprobar: no
