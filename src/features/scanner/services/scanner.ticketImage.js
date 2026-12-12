@@ -114,7 +114,8 @@ function wrapText(ctx, text, maxWidth) {
 
 // Dibuja el ticket y devuelve el PNG en base64 (sin el prefijo data:).
 // ticket: { externalId, chargedAtIso, operatorName, paymentMethod, customerName,
-//           cashReceived, changeDue, pointsEarned, items: [{nombre, precio_venta, quantity}], total }
+//           cashReceived, changeDue, pointsUsed, pointsEarned, pointsBalanceAfter,
+//           items: [{nombre, precio_venta, quantity}], total }
 export async function renderSaleTicketPng(ticket = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
@@ -304,6 +305,11 @@ export async function renderSaleTicketPng(ticket = {}) {
   if (pointsEarned > 0) {
     y += 30;
     text(`Ganaste ${Math.round(pointsEarned)} puntos`, center, 18, 800, 'center');
+  }
+  const pointsBalanceAfter = ticket.pointsBalanceAfter != null ? Number(ticket.pointsBalanceAfter) : null;
+  if (Number.isFinite(pointsBalanceAfter)) {
+    y += 26;
+    text(`Total de puntos: ${Math.round(pointsBalanceAfter)}`, center, 16, 700, 'center');
   }
 
   // WhatsApp del negocio (reemplaza al Instagram del modelo: no tenemos uno).

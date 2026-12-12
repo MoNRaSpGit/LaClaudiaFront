@@ -663,13 +663,21 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
   const printTicketAndOpenDrawer = useCallback(async (ticket, paymentMethod) => {
     // El ticket nuevo solo muestra el recuadro de cliente si es una venta a
     // cuenta corriente con cliente registrado - nunca en una venta normal.
-    const customerName = ticket?.customerId
-      ? customerOptions.find((customer) => customer.id === ticket.customerId)?.name || `Cliente #${ticket.customerId}`
-      : '';
+    const customer = ticket?.customerId
+      ? customerOptions.find((entry) => entry.id === ticket.customerId)
+      : null;
+    const customerName = customer?.name || (ticket?.customerId ? `Cliente #${ticket.customerId}` : '');
+    // Saldo de puntos del cliente ya restando lo usado y sumando lo ganado en
+    // esta venta - se parte del saldo cargado en memoria (customerOptions),
+    // igual de optimista que pointsEarned mas arriba.
+    const pointsBalanceAfter = customer
+      ? Number(customer.loyaltyPointsBalance || 0) - Number(ticket?.pointsUsed || 0) + Number(ticket?.pointsEarned || 0)
+      : null;
     const ticketPayload = {
       ...ticket,
       storeName: 'Super Nova',
-      customerName
+      customerName,
+      pointsBalanceAfter
     };
 
     try {
