@@ -3,6 +3,7 @@ import { ToastContainer, toast } from 'react-toastify';
 import { getStoreDateLabelForDate, moneyNoDecimals } from '../panelControl/model/panelControl.formatters';
 import { fetchScannerShiftState } from '../scanner/services/scanner.shifts.api';
 import { reportScannerDiagnosticEvent } from '../scanner/services/scanner.diagnostics';
+import { clearPersistedRecountCounts } from './recount.storage';
 import '../../styles/recount.css';
 
 const DENOMINATIONS = [
@@ -20,7 +21,6 @@ const DENOMINATIONS = [
 ];
 
 const RECOUNT_COUNTS_STORAGE_KEY = 'recount_counts_v1';
-const RECOUNT_SHIFT_ID_STORAGE_KEY = 'recount_shift_id_v1';
 
 function createEmptyCounts() {
   return DENOMINATIONS.reduce((acc, denom) => {
@@ -51,38 +51,6 @@ function persistCounts(counts) {
     window.localStorage.setItem(RECOUNT_COUNTS_STORAGE_KEY, JSON.stringify(counts));
   } catch (_error) {
     // Si localStorage falla, el conteo sigue andando en memoria para esta sesion.
-  }
-}
-
-function clearPersistedCounts() {
-  try {
-    window.localStorage.removeItem(RECOUNT_COUNTS_STORAGE_KEY);
-  } catch (_error) {
-    // Nada para limpiar si localStorage no esta disponible.
-  }
-}
-
-// El conteo guardado va atado al turno activo en el que se cargo: si cambia
-// (se cerro ese turno, se abrio otro) el conteo anterior ya no tiene sentido
-// y se descarta solo, sin que haga falta "Reiniciar" a mano.
-function readPersistedShiftId() {
-  try {
-    const raw = window.localStorage.getItem(RECOUNT_SHIFT_ID_STORAGE_KEY);
-    return raw ? Number(raw) : null;
-  } catch (_error) {
-    return null;
-  }
-}
-
-function persistShiftId(shiftId) {
-  try {
-    if (shiftId) {
-      window.localStorage.setItem(RECOUNT_SHIFT_ID_STORAGE_KEY, String(shiftId));
-    } else {
-      window.localStorage.removeItem(RECOUNT_SHIFT_ID_STORAGE_KEY);
-    }
-  } catch (_error) {
-    // Nada para limpiar si localStorage no esta disponible.
   }
 }
 
@@ -129,13 +97,6 @@ function RecountFeature({ currentUser, onUnauthorized }) {
         }
         const activeShift = result?.shiftState?.activeShift || null;
         setActiveShiftLabel(activeShift?.shiftLabel || '');
-
-        const activeShiftId = activeShift?.id || null;
-        if (activeShiftId !== readPersistedShiftId()) {
-          setCounts(createEmptyCounts());
-          clearPersistedCounts();
-          persistShiftId(activeShiftId);
-        }
       } catch (_error) {
         if (isMounted) {
           setActiveShiftLabel('');
@@ -173,7 +134,7 @@ function RecountFeature({ currentUser, onUnauthorized }) {
 
   function handleReset() {
     setCounts(createEmptyCounts());
-    clearPersistedCounts();
+    clearPersistedRecountCounts();
   }
 
   async function handleSave() {
@@ -215,7 +176,7 @@ function RecountFeature({ currentUser, onUnauthorized }) {
       });
 
       setCounts(createEmptyCounts());
-      clearPersistedCounts();
+      clearPersistedRecountCounts();
       toast.success('Recuento registrado.', {
         toastId: 'recount-saved',
         autoClose: 1800

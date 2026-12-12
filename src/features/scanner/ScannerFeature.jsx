@@ -23,6 +23,7 @@ import {
 import { printSaleTicket } from './services/scanner.print';
 import { openCashDrawerByQz, printSaleTicketByQz } from './services/scanner.qzPrint';
 import { closeScannerShift, openScannerShift } from './services/scanner.shifts.api';
+import { clearPersistedRecountCounts } from '../recount/recount.storage';
 import {
   flushScannerSalesQueue,
   getScannerSalesQueueDebugSnapshot,
@@ -296,6 +297,7 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
       await closeScannerShift(shiftState.activeShift.id, {
         token: currentUser?.sessionToken || ''
       });
+      clearPersistedRecountCounts();
       await refreshShiftState({ silent: true });
       try {
         await openCashDrawerByQz();

@@ -3,6 +3,7 @@ import { parsePositiveAmount } from '../../../shared/lib/number';
 import { toUserErrorMessage } from '../../../shared/lib/userErrorMessages';
 import { flushScannerDiagnosticQueue } from '../../scanner/services/scanner.diagnostics';
 import { closeScannerShift, fetchScannerShiftState, openScannerShift, resetScannerShifts } from '../../scanner/services/scanner.shifts.api';
+import { clearPersistedRecountCounts } from '../../recount/recount.storage';
 import {
   canViewPanelDiagnostics,
   normalizeDiagnosticEvent
@@ -374,6 +375,7 @@ export function usePanelControlController({ currentUser, onUnauthorized }) {
       const result = await closeScannerShift(numericShiftId, {
         token: currentUser?.sessionToken || ''
       });
+      clearPersistedRecountCounts();
       await loadShiftState({ silent: true });
       return {
         ok: true,
@@ -402,6 +404,7 @@ export function usePanelControlController({ currentUser, onUnauthorized }) {
         token: currentUser?.sessionToken || '',
         date: currentStoreDateLabel
       });
+      clearPersistedRecountCounts();
       await loadShiftState({ silent: true });
       return {
         ok: true,
