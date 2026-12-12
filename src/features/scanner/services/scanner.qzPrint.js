@@ -182,7 +182,11 @@ export async function printSaleTicketByQz(ticket) {
     // referencia (SaasPro/eme).
     const png = await renderSaleTicketPng(ticket);
     return await printDataOnThermalPrinter(
-      [{ type: 'raw', format: 'image', flavor: 'base64', data: png, options: { language: 'ESCPOS', dotDensity: 'double' } }],
+      [
+        '\x1B\x40',
+        { type: 'raw', format: 'image', flavor: 'base64', data: png, options: { language: 'ESCPOS', dotDensity: 'double' } },
+        '\n\n\n\x1D\x56\x41\x00'
+      ],
       'QZ no encontro una impresora termica (Xprinter/POS).'
     );
   } catch (_imageError) {
