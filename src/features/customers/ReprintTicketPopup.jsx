@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listCustomers, getCustomerDetail } from './services/customers.api';
-import { buildCustomerHistoryTicketPayload } from './customers.utils';
+import { buildCustomerHistoryTicketPayload, formatDateTime, formatMoney } from './customers.utils';
 import { printSaleTicket } from '../scanner/services/scanner.print';
 import { printSaleTicketByQz } from '../scanner/services/scanner.qzPrint';
 
 // Pop-up de reimpresion DE UNA SOLA VEZ (14/12/2026, pedido puntual del usuario):
-// el ticket de la cuenta de Marianela Buslon habia salido cortado con el bug del
-// alto fijo (ya arreglado). Esto reimprime su estado de cuenta completo una vez.
-// Es solo lectura: imprime lo que debe ahora, NO registra ningun pago ni toca la
-// deuda (mismo mecanismo que el boton "Imprimir" de la ficha del cliente).
-// Cuando se reimprime con exito queda marcado como hecho y no vuelve a salir.
-// Pensado para borrarse facil mas adelante: todo vive en este archivo + 1 linea
-// en App.jsx.
+// el ticket de un PAGO de Marianela Buslon (del dia, ~$17.9xx) habia salido cortado
+// por el bug del alto fijo (ya arreglado). Esto reimprime ESE pago tal cual quedo
+// registrado (sus productos cubiertos), eligiendolo de la lista. No registra ningun
+// pago nuevo ni toca la deuda: solo vuelve a dibujar e imprimir el comprobante.
+// Pensado para borrarse facil: todo vive en este archivo + 1 linea en CustomersFeature.
 const DONE_KEY = 'laclaudia-reprint-marianela-2026-12-14-done';
 const TARGET_HINT = 'buslon';
 
@@ -39,8 +37,7 @@ function markDone() {
   }
 }
 
-// Elige a Marianela Buslon entre los clientes: primero la que tenga "buslon" y
-// "marianela" en el nombre; si no, cualquier "buslon" con la mayor deuda.
+// Elige a Marianela Buslon entre los clientes.
 function pickTarget(customers) {
   const withHint = customers.filter((customer) => normalize(customer.name).includes(TARGET_HINT));
   if (!withHint.length) {
@@ -51,8 +48,17 @@ function pickTarget(customers) {
   return pool.slice().sort((a, b) => Number(b.debtTotal || 0) - Number(a.debtTotal || 0))[0] || null;
 }
 
-function sumItems(items) {
-  return items.reduce((total, item) => total + Number(item?.lineTotal || 0), 0);
+function sumItemsCount(items) {
+  return items.reduce((total, item) => total + Number(item?.quantity || 0), 0);
+}
+
+function isToday(iso) {
+  if (!iso) {
+    return false;
+  }
+  const date = new Date(iso);
+  const now = new Date();
+  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
 }
 
 function ReprintTicketPopup({ currentUser, onUnauthorized }) {
@@ -62,7 +68,8 @@ function ReprintTicketPopup({ currentUser, onUnauthorized }) {
 
   const [hidden, setHidden] = useState(() => isDone());
   const [status, setStatus] = useState('loading'); // loading | ready | empty | printing | done | error
-  const [target, setTarget] = useState(null); // { name, items, total }
+  const [customerName, setCustomerName] = useState('Marianela Buslon');
+  const [payments, setPayments] = useState([]); // [{ id, amount, createdAt, paymentMethod, items, count }]
   const [message, setMessage] = useState('');
   const onUnauthorizedRef = useRef(onUnauthorized);
 
@@ -82,14 +89,28 @@ function ReprintTicketPopup({ currentUser, onUnauthorized }) {
         return;
       }
       const detail = await getCustomerDetail(summary.id, { token });
-      const items = Array.isArray(detail?.printableDebtItems) ? detail.printableDebtItems : [];
-      const name = String(detail?.customer?.name || summary.name || 'Marianela Buslon').trim();
-      if (!items.length) {
-        setTarget({ id: summary.id, name, items: [], total: 0 });
+      setCustomerName(String(detail?.customer?.name || summary.name || 'Marianela Buslon').trim());
+      const rawPayments = Array.isArray(detail?.accountPayments) ? detail.accountPayments : [];
+      // Solo pagos que tienen el detalle de productos guardado (los que se pueden reimprimir).
+      const withItems = rawPayments
+        .map((payment) => {
+          const items = Array.isArray(payment?.coveredItems) ? payment.coveredItems.filter((item) => String(item?.name || '').trim()) : [];
+          return {
+            id: payment.id,
+            amount: Number(payment.amount || 0),
+            createdAt: payment.createdAt || null,
+            paymentMethod: String(payment.paymentMethod || 'efectivo').trim(),
+            items,
+            count: sumItemsCount(items)
+          };
+        })
+        .filter((payment) => payment.items.length > 0);
+      if (!withItems.length) {
+        setPayments([]);
         setStatus('empty');
         return;
       }
-      setTarget({ id: summary.id, name, items, total: sumItems(items) });
+      setPayments(withItems);
       setStatus('ready');
     } catch (error) {
       if (Number(error?.status || 0) === 401) {
@@ -97,7 +118,7 @@ function ReprintTicketPopup({ currentUser, onUnauthorized }) {
         return;
       }
       setStatus('error');
-      setMessage(error?.message || 'No se pudo cargar el ticket. Revisa la conexion.');
+      setMessage(error?.message || 'No se pudo cargar. Revisa la conexion.');
     }
   }, [token]);
 
@@ -112,26 +133,26 @@ function ReprintTicketPopup({ currentUser, onUnauthorized }) {
     return null;
   }
 
-  async function handleReprint() {
-    if (!target || !target.items.length) {
+  async function handleReprint(payment) {
+    if (!payment || !payment.items.length || status === 'printing') {
       return;
     }
     setStatus('printing');
     try {
       const payload = buildCustomerHistoryTicketPayload({
-        customer: { id: target.id, name: target.name },
-        coveredItems: target.items,
+        customer: { id: payment.id, name: customerName },
+        coveredItems: payment.items,
         currentUser,
-        ticketKind: 'statement'
+        ticketKind: 'payment',
+        paymentMethod: payment.paymentMethod
       });
       if (!payload.hasSales) {
-        setStatus('empty');
+        setStatus('ready');
         return;
       }
       try {
         await printSaleTicketByQz(payload.ticket);
-      } catch (qzError) {
-        // Respaldo: impresion del navegador si QZ falla (misma logica que la ficha).
+      } catch (_qzError) {
         await printSaleTicket(payload.ticket);
       }
       markDone();
@@ -142,33 +163,48 @@ function ReprintTicketPopup({ currentUser, onUnauthorized }) {
     }
   }
 
-  const money = (value) => `$${Number(value || 0).toFixed(2)}`;
-
   return (
     <div className="customers-delete-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="reprint-ticket-title">
       <div className="customers-delete-modal-card">
         <p className="customers-kicker mb-2">Reimpresion por unica vez</p>
         <h3 id="reprint-ticket-title" className="h5 mb-2">Reimprimir ticket</h3>
 
-        {status === 'loading' && <p className="text-muted mb-4">Buscando el ticket…</p>}
+        {status === 'loading' && <p className="text-muted mb-4">Buscando los pagos de Marianela…</p>}
 
-        {status === 'ready' && target && (
-          <p className="text-muted mb-4">
-            Vas a reimprimir el ticket de <strong>{target.name}</strong>.<br />
-            {target.items.length} {target.items.length === 1 ? 'producto' : 'productos'} · <strong>{money(target.total)}</strong>
-          </p>
+        {(status === 'ready' || status === 'printing') && (
+          <>
+            <p className="text-muted mb-3">
+              Elegí el pago de <strong>{customerName}</strong> que querés reimprimir (el del día):
+            </p>
+            <div className="mb-4" style={{ display: 'grid', gap: 8, maxHeight: 280, overflowY: 'auto' }}>
+              {payments.map((payment) => (
+                <button
+                  key={payment.id}
+                  type="button"
+                  className="btn btn-outline-dark"
+                  style={{ textAlign: 'left', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+                  onClick={() => handleReprint(payment)}
+                  disabled={status === 'printing'}
+                >
+                  <span>
+                    {formatDateTime(payment.createdAt)}
+                    {isToday(payment.createdAt) ? ' · HOY' : ''}
+                    <br />
+                    <small className="text-muted">{payment.count} {payment.count === 1 ? 'producto' : 'productos'}</small>
+                  </span>
+                  <strong>{formatMoney(payment.amount)}</strong>
+                </button>
+              ))}
+            </div>
+            {status === 'printing' && <p className="text-muted mb-2">Enviando a la impresora…</p>}
+          </>
         )}
 
-        {status === 'printing' && <p className="text-muted mb-4">Enviando a la impresora…</p>}
+        {status === 'done' && <p className="text-muted mb-4">✓ Listo. El ticket se reimprimio completo.</p>}
 
-        {status === 'done' && (
-          <p className="text-muted mb-4">✓ Listo. El ticket se reimprimio completo.</p>
-        )}
-
-        {status === 'empty' && target && (
+        {status === 'empty' && (
           <p className="text-muted mb-4">
-            <strong>{target.name}</strong> ya figura sin deuda pendiente para reimprimir. Si el ticket es otro,
-            avisá a Logic Lab.
+            <strong>{customerName}</strong> no tiene pagos con detalle de productos guardado. Avisá a Logic Lab.
           </p>
         )}
 
@@ -184,13 +220,9 @@ function ReprintTicketPopup({ currentUser, onUnauthorized }) {
               <button type="button" className="btn btn-outline-secondary" onClick={() => setHidden(true)} disabled={status === 'printing'}>
                 Ahora no
               </button>
-              {status === 'error' ? (
+              {status === 'error' && (
                 <button type="button" className="btn btn-dark" onClick={loadTarget}>
                   Reintentar
-                </button>
-              ) : (
-                <button type="button" className="btn btn-dark" onClick={handleReprint} disabled={status !== 'ready'}>
-                  {status === 'printing' ? 'Imprimiendo…' : 'Reimprimir ticket'}
                 </button>
               )}
             </>

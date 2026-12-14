@@ -318,9 +318,10 @@
 
 - Hecho desde la sesion "Codigo1" (SaasPro) a pedido del usuario.
 - `src/features/customers/ReprintTicketPopup.jsx`: cartel que aparece al abrir la pestana
-  Clientes y reimprime el estado de cuenta completo de Marianela Buslon (su ticket habia salido
-  cortado antes del fix del alto). Es SOLO LECTURA: usa el mismo camino que el boton "Imprimir"
-  de la ficha (printableDebtItems -> ticket statement -> QZ), no registra ningun pago.
+  Clientes y lista los PAGOS de Marianela Buslon (con su detalle de productos) para reimprimir el ticket
+  de un pago que salio cortado (el del dia, ~$17.387). Es SOLO LECTURA: reusa printSaleTicketByQz,
+  no registra ningun pago. Requiere el cambio de backend 74da8e7 (customer detail devuelve
+  coveredItems por pago).
 - Se auto-descarta para siempre cuando reimprime con exito (localStorage `laclaudia-reprint-marianela-2026-12-14-done`).
 - Montado con 1 linea en `CustomersFeature.jsx`. TEMPORAL: se puede borrar el componente y esa
   linea cuando el usuario confirme que ya se reimprimio.
