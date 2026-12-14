@@ -194,6 +194,7 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
         externalId: `caja2-transfer-${result?.id ?? transfer.id}`,
         chargedAtIso: result?.createdAt || new Date().toISOString(),
         operatorName: currentUser?.display_name || currentUser?.username || 'Operario',
+        paymentMethod: result?.paymentMethod ?? transfer.paymentMethod,
         customerId: result?.customerId ?? transfer.customerId,
         pointsUsed: result?.pointsUsed ?? transfer.pointsUsed,
         pointsEarned: result?.pointsEarned || 0,
