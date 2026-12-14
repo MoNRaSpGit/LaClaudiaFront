@@ -61,7 +61,7 @@ export function isRouteUnavailableError(error) {
  * si se cargo otra venta a la cuenta mientras la ficha del cliente estaba
  * abierta, lo que antes generaba tickets con montos y fechas viejas.
  */
-export function buildCustomerHistoryTicketPayload({ customer, coveredItems = [], currentUser, ticketKind = 'payment' }) {
+export function buildCustomerHistoryTicketPayload({ customer, coveredItems = [], currentUser, ticketKind = 'payment', paymentMethod = '' }) {
   const ticketItems = coveredItems
     .filter((item) => String(item?.name || '').trim() && Number(item?.quantity || 0) > 0)
     .map((item) => {
@@ -86,6 +86,10 @@ export function buildCustomerHistoryTicketPayload({ customer, coveredItems = [],
       externalId: `${prefix}-${customer?.id || '-'}`,
       chargedAtIso: new Date().toISOString(),
       operatorName: currentUser?.name || currentUser?.username || 'Operario',
+      customerName: String(customer?.name || '').trim(),
+      showCustomer: true,
+      // Solo el comprobante de pago lleva forma de pago; el estado de deuda no.
+      paymentMethod: ticketKind === 'payment' ? paymentMethod : '',
       items: ticketItems,
       total: ticketItems.reduce((sum, item) => sum + item.quantity * item.precio_venta, 0)
     }

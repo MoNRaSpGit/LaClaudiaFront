@@ -112,6 +112,17 @@ function wrapText(ctx, text, maxWidth) {
   return rows;
 }
 
+// Renglones de un articulo del detalle (un nombre largo ocupa mas de uno). Se usa dos
+// veces: para calcular el alto de la imagen y para dibujar.
+function itemLayout(ctx, item) {
+  ctx.font = `600 19px ${FONT}`;
+  const quantity = Number(item.quantity || 1);
+  const unitPrice = Number(item.precio_venta || 0);
+  const lineTotal = money(quantity * unitPrice);
+  const rows = wrapText(ctx, item.nombre || 'Producto', WIDTH - PAD * 2 - 50 - ctx.measureText(lineTotal).width - 16);
+  return { quantity, lineTotal, rows };
+}
+
 // Dibuja el ticket y devuelve el PNG en base64 (sin el prefijo data:).
 // ticket: { externalId, chargedAtIso, operatorName, paymentMethod, customerName,
 //           cashReceived, changeDue, pointsUsed, pointsEarned, pointsBalanceAfter,
@@ -119,7 +130,15 @@ function wrapText(ctx, text, maxWidth) {
 export async function renderSaleTicketPng(ticket = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
-  canvas.height = 2200;
+  const items = Array.isArray(ticket.items) ? ticket.items : [];
+  // El alto depende del largo del detalle. Antes era fijo (2200) y los tickets largos
+  // salian cortados, sin TOTAL ni pie. Lo que sobra se recorta al final.
+  const measure = document.createElement('canvas').getContext('2d');
+  if (!measure) {
+    throw new Error('No se pudo dibujar el ticket.');
+  }
+  const itemRows = items.reduce((sum, item) => sum + itemLayout(measure, item).rows.length, 0);
+  canvas.height = 2200 + itemRows * 27;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('No se pudo dibujar el ticket.');
@@ -201,8 +220,9 @@ export async function renderSaleTicketPng(ticket = {}) {
   }
   y += 14;
 
-  // Recuadro del cliente: SOLO en cuenta corriente con cliente registrado.
-  if (ticket.paymentMethod === 'cuenta' && ticket.customerName) {
+  // Recuadro del cliente: en cuenta corriente con cliente registrado, y en los comprobantes
+  // de la cuenta (pago o estado de deuda), que mandan showCustomer.
+  if ((ticket.paymentMethod === 'cuenta' || ticket.showCustomer) && ticket.customerName) {
     const SIZE = 26;
     const ROW = 36;
     const textLeft = left + 46;
@@ -236,13 +256,8 @@ export async function renderSaleTicketPng(ticket = {}) {
   y += 28;
   text('DETALLE', center, 20, 900, 'center');
   y += 4;
-  const items = Array.isArray(ticket.items) ? ticket.items : [];
   items.forEach((item) => {
-    ctx.font = `600 19px ${FONT}`;
-    const quantity = Number(item.quantity || 1);
-    const unitPrice = Number(item.precio_venta || 0);
-    const lineTotal = money(quantity * unitPrice);
-    const rows = wrapText(ctx, item.nombre || 'Producto', right - left - 50 - ctx.measureText(lineTotal).width - 16);
+    const { quantity, lineTotal, rows } = itemLayout(ctx, item);
     rows.forEach((row, index) => {
       y += 27;
       if (index === 0) text(String(quantity), left + 6, 19, 600);
@@ -267,33 +282,35 @@ export async function renderSaleTicketPng(ticket = {}) {
   y += 16;
   rule(3);
 
-  // Pago, en recuadro negro bien a la vista.
-  y += 42;
-  const paymentIcon = ticket.paymentMethod === 'tarjeta' ? 'card' : (ticket.paymentMethod === 'cuenta' ? 'ticket' : 'cash');
-  drawIcon(ctx, paymentIcon, left + 6, y - 24, 28);
-  text('Pago:', left + 42, 26, 900);
-  ctx.font = `900 26px ${FONT}`;
-  const payX = left + 42 + ctx.measureText('Pago: ').width + 10;
-  const payText = (PAYMENT_TEXT[ticket.paymentMethod] || ticket.paymentMethod || '').toUpperCase();
-  const payWidth = ctx.measureText(payText).width;
-  ctx.fillRect(payX - 6, y - 27, payWidth + 12, 36);
-  text(payText, payX, 26, 900, 'left', false, '#fff');
+  // Pago, en recuadro negro bien a la vista. El estado de deuda no es un pago: no lo lleva.
+  if (ticket.paymentMethod) {
+    y += 42;
+    const paymentIcon = ticket.paymentMethod === 'tarjeta' ? 'card' : (ticket.paymentMethod === 'cuenta' ? 'ticket' : 'cash');
+    drawIcon(ctx, paymentIcon, left + 6, y - 24, 28);
+    text('Pago:', left + 42, 26, 900);
+    ctx.font = `900 26px ${FONT}`;
+    const payX = left + 42 + ctx.measureText('Pago: ').width + 10;
+    const payText = (PAYMENT_TEXT[ticket.paymentMethod] || ticket.paymentMethod || '').toUpperCase();
+    const payWidth = ctx.measureText(payText).width;
+    ctx.fillRect(payX - 6, y - 27, payWidth + 12, 36);
+    text(payText, payX, 26, 900, 'left', false, '#fff');
 
-  // Entrego / Cambio: solo tiene sentido en efectivo.
-  const cashReceived = Number(ticket.cashReceived);
-  const changeDue = Number(ticket.changeDue);
-  if (ticket.paymentMethod === 'efectivo' && Number.isFinite(cashReceived) && cashReceived >= 0) {
-    y += 40;
-    text('Entregó:', left + 4, 24, 800);
-    text(money(cashReceived), right - 4, 24, 800, 'right');
-    if (Number.isFinite(changeDue) && changeDue >= 0) {
-      y += 32;
-      text('Cambio:', left + 4, 26, 900);
-      text(money(changeDue), right - 4, 26, 900, 'right');
+    // Entrego / Cambio: solo tiene sentido en efectivo.
+    const cashReceived = Number(ticket.cashReceived);
+    const changeDue = Number(ticket.changeDue);
+    if (ticket.paymentMethod === 'efectivo' && Number.isFinite(cashReceived) && cashReceived >= 0) {
+      y += 40;
+      text('Entregó:', left + 4, 24, 800);
+      text(money(cashReceived), right - 4, 24, 800, 'right');
+      if (Number.isFinite(changeDue) && changeDue >= 0) {
+        y += 32;
+        text('Cambio:', left + 4, 26, 900);
+        text(money(changeDue), right - 4, 26, 900, 'right');
+      }
     }
+    y += 18;
+    rule();
   }
-  y += 18;
-  rule();
 
   // Cierre
   y += 36;

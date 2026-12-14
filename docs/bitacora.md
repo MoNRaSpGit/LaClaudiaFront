@@ -304,6 +304,16 @@
   dentro de bloques de codigo para que no se pierda la numeracion al
   pegar en WhatsApp. No usar artifacts prolijos salvo que se pida.
 
+## 2026-12-14 - Ticket largo cortado + cliente y forma de pago en tickets de cuenta corriente
+
+- Hecho desde la sesion "Codigo1" (SaasPro) a pedido del usuario.
+- Bug: el ticket imagen tenia `canvas.height = 2200` fijo; las cuentas largas salian cortadas (sin TOTAL ni pie).
+  Ahora el alto se calcula segun los renglones del detalle (`itemLayout` en `scanner.ticketImage.js`).
+- Ticket de pago / estado de cuenta: ahora muestra el nombre del cliente; el de pago muestra la forma de pago
+  y el estado de deuda ya no muestra el recuadro "Pago:" vacio.
+- Rollback seguro: `d121b57`.
+- No se tocaron los cambios sin commitear de la pestana "Domingo".
+
 ## Nota de archivo
 
 - Si una entrada vieja deja de aportar contexto operativo, conviene resumirla en vez de seguir acumulando ruido.

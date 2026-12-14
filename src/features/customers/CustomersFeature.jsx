@@ -322,7 +322,8 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
           customer: freshDetail?.customer,
           coveredItems: payment.coveredItems,
           currentUser,
-          ticketKind: 'payment'
+          ticketKind: 'payment',
+          paymentMethod
         });
 
         if (paymentTicketPayload.hasSales) {
