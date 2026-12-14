@@ -5,6 +5,7 @@ import { printSaleTicket } from '../scanner/services/scanner.print';
 import { openCashDrawerByQz, printSaleTicketByQz } from '../scanner/services/scanner.qzPrint';
 import CustomerDeleteModal from './CustomerDeleteModal';
 import CustomerPaymentConfirmModal from './CustomerPaymentConfirmModal';
+import ReprintTicketPopup from './ReprintTicketPopup';
 import {
   buildCustomerHistoryTicketPayload,
   formatDateTime,
@@ -573,6 +574,8 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
 
   return (
     <>
+      {/* Reimpresion por unica vez del ticket cortado de Marianela (14/12/2026). Borrar cuando este hecho. */}
+      <ReprintTicketPopup currentUser={currentUser} onUnauthorized={onUnauthorized} />
       <ToastContainer
         containerId="customers-toast"
         position="top-right"

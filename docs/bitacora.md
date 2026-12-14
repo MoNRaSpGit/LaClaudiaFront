@@ -314,6 +314,17 @@
 - Rollback seguro: `d121b57`.
 - No se tocaron los cambios sin commitear de la pestana "Domingo".
 
+## 2026-12-14 - Pop-up de reimpresion por unica vez (Marianela Buslon)
+
+- Hecho desde la sesion "Codigo1" (SaasPro) a pedido del usuario.
+- `src/features/customers/ReprintTicketPopup.jsx`: cartel que aparece al abrir la pestana
+  Clientes y reimprime el estado de cuenta completo de Marianela Buslon (su ticket habia salido
+  cortado antes del fix del alto). Es SOLO LECTURA: usa el mismo camino que el boton "Imprimir"
+  de la ficha (printableDebtItems -> ticket statement -> QZ), no registra ningun pago.
+- Se auto-descarta para siempre cuando reimprime con exito (localStorage `laclaudia-reprint-marianela-2026-12-14-done`).
+- Montado con 1 linea en `CustomersFeature.jsx`. TEMPORAL: se puede borrar el componente y esa
+  linea cuando el usuario confirme que ya se reimprimio.
+
 ## Nota de archivo
 
 - Si una entrada vieja deja de aportar contexto operativo, conviene resumirla en vez de seguir acumulando ruido.
