@@ -271,7 +271,7 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
   const canExpandSales = outstandingAccountSales.length > 3;
   const canExpandPayments = accountPayments.length > 3;
 
-  async function handleRegisterPayment(paymentMethod) {
+  async function handleRegisterPayment({ paymentMethod, amount, cashReceived, changeDue }) {
     if (!selectedCustomerId || isRegisteringPayment || isCustomerRoutesUnavailable) {
       if (isCustomerRoutesUnavailable) {
         toast.warn('Los pagos de cuenta no estan disponibles en este backend todavia.');
@@ -281,9 +281,10 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
 
     setIsRegisteringPayment(true);
     try {
-      // Se paga siempre el total de la deuda (no hay pagos parciales). Se
-      // relee fresco justo antes de cobrar para minimizar la ventana de una
-      // pantalla desactualizada; igual el backend valida contra la deuda real.
+      // El monto lo elige el operario (puede ser parcial): se relee la deuda
+      // fresca justo antes de cobrar para minimizar la ventana de una
+      // pantalla desactualizada, y se recorta el monto a esa deuda real por
+      // si cambio mientras el modal estaba abierto; el backend igual valida.
       const freshDetail = await loadCustomerDetail(selectedCustomerId);
       const freshDebtTotal = parseMoneyValue(freshDetail?.customer?.debtTotal);
 
@@ -293,8 +294,14 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
         return;
       }
 
+      const amountToPay = Math.min(Number(amount || 0), freshDebtTotal);
+      if (amountToPay <= 0) {
+        toast.warn('Ingresa un monto valido para pagar.', { toastId: 'customer-payment-invalid-amount' });
+        return;
+      }
+
       const paymentResult = await createCustomerPayment(selectedCustomerId, {
-        amount: freshDebtTotal,
+        amount: amountToPay,
         paymentMethod
       }, { token });
 
@@ -318,22 +325,23 @@ function CustomersFeature({ currentUser, onUnauthorized }) {
       }
 
       const payment = paymentResult?.payment;
-      if (Array.isArray(payment?.coveredItems) && payment.coveredItems.length) {
-        const paymentTicketPayload = buildCustomerHistoryTicketPayload({
-          customer: freshDetail?.customer,
-          coveredItems: payment.coveredItems,
-          currentUser,
-          ticketKind: 'payment',
-          paymentMethod
-        });
+      const paymentTicketPayload = buildCustomerHistoryTicketPayload({
+        customer: freshDetail?.customer,
+        coveredItems: Array.isArray(payment?.coveredItems) ? payment.coveredItems : [],
+        currentUser,
+        ticketKind: 'payment',
+        paymentMethod,
+        amount: amountToPay,
+        cashReceived,
+        changeDue
+      });
 
-        if (paymentTicketPayload.hasSales) {
-          await printTicketWithFallback(paymentTicketPayload.ticket, {
-            success: 'customer-payment-print-ok',
-            fallback: 'customer-payment-print-fallback',
-            failure: 'customer-payment-print-fail'
-          });
-        }
+      if (paymentTicketPayload.hasSales) {
+        await printTicketWithFallback(paymentTicketPayload.ticket, {
+          success: 'customer-payment-print-ok',
+          fallback: 'customer-payment-print-fallback',
+          failure: 'customer-payment-print-fail'
+        });
       }
     } catch (error) {
       if (Number(error?.status || 0) === 409) {

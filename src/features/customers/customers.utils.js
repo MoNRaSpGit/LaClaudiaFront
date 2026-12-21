@@ -61,7 +61,16 @@ export function isRouteUnavailableError(error) {
  * si se cargo otra venta a la cuenta mientras la ficha del cliente estaba
  * abierta, lo que antes generaba tickets con montos y fechas viejas.
  */
-export function buildCustomerHistoryTicketPayload({ customer, coveredItems = [], currentUser, ticketKind = 'payment', paymentMethod = '' }) {
+export function buildCustomerHistoryTicketPayload({
+  customer,
+  coveredItems = [],
+  currentUser,
+  ticketKind = 'payment',
+  paymentMethod = '',
+  amount = null,
+  cashReceived = null,
+  changeDue = null
+}) {
   const ticketItems = coveredItems
     .filter((item) => String(item?.name || '').trim() && Number(item?.quantity || 0) > 0)
     .map((item) => {
@@ -78,9 +87,23 @@ export function buildCustomerHistoryTicketPayload({ customer, coveredItems = [],
   // deuda pendiente (no mueve nada), "CTA" es un recibo de pago real. Asi se
   // pueden distinguir a simple vista si alguna vez se imprimen los dos.
   const prefix = ticketKind === 'statement' ? 'EST' : 'CTA';
+  const isPayment = ticketKind === 'payment';
+  // El monto real cobrado (amount) puede no coincidir con la suma de
+  // coveredItems: un pago parcial puede no alcanzar a cubrir ninguna venta
+  // entera (ver reconcileCustomerAccountPayment en el backend), y aun asi
+  // hay que imprimir el comprobante por lo que efectivamente se cobro.
+  const total = isPayment && amount != null
+    ? Number(amount)
+    : ticketItems.reduce((sum, item) => sum + item.quantity * item.precio_venta, 0);
 
   return {
-    hasSales: ticketItems.length > 0,
+    // Un pago (aunque no cubra ninguna venta entera) siempre es un hecho
+    // real que merece comprobante; el estado de deuda sigue necesitando
+    // ventas pendientes para tener sentido. Sin amount explicito, se cae al
+    // chequeo viejo por coveredItems (compatibilidad con llamadas existentes).
+    hasSales: isPayment
+      ? (amount != null ? Number(amount) > 0 : ticketItems.length > 0)
+      : ticketItems.length > 0,
     ticket: {
       storeName: 'Super Nova',
       externalId: `${prefix}-${customer?.id || '-'}`,
@@ -89,9 +112,11 @@ export function buildCustomerHistoryTicketPayload({ customer, coveredItems = [],
       customerName: String(customer?.name || '').trim(),
       showCustomer: true,
       // Solo el comprobante de pago lleva forma de pago; el estado de deuda no.
-      paymentMethod: ticketKind === 'payment' ? paymentMethod : '',
+      paymentMethod: isPayment ? paymentMethod : '',
+      cashReceived: isPayment ? cashReceived : null,
+      changeDue: isPayment ? changeDue : null,
       items: ticketItems,
-      total: ticketItems.reduce((sum, item) => sum + item.quantity * item.precio_venta, 0)
+      total
     }
   };
 }
