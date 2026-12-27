@@ -1,6 +1,58 @@
-﻿import { formatDateTime, money } from '../model/panelControl.formatters';
+﻿import { useState } from 'react';
+import { formatDateTime, money } from '../model/panelControl.formatters';
 
-function renderMovementDetail(item) {
+const PAYMENT_METHOD_OPTIONS = [
+  { value: 'efectivo', label: 'Efectivo' },
+  { value: 'tarjeta', label: 'Tarjeta' },
+  { value: 'cuenta', label: 'Cuenta corriente' }
+];
+
+function parseSaleId(movementId) {
+  const match = /^sale-(\d+)$/.exec(String(movementId || ''));
+  return match ? Number(match[1]) : null;
+}
+
+function SaleAdminControls({ movementId, currentPaymentMethod, isEditingSale, onEditSalePaymentMethod, onVoidSale }) {
+  const saleId = parseSaleId(movementId);
+  const [paymentMethod, setPaymentMethod] = useState(currentPaymentMethod || 'efectivo');
+
+  if (!saleId) {
+    return null;
+  }
+
+  return (
+    <div className="panel-movement-admin-controls mt-2 d-flex flex-wrap align-items-center gap-2">
+      <select
+        className="form-select form-select-sm w-auto"
+        value={paymentMethod}
+        disabled={isEditingSale}
+        onChange={(event) => setPaymentMethod(event.target.value)}
+      >
+        {PAYMENT_METHOD_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>{option.label}</option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="btn btn-sm btn-outline-primary"
+        disabled={isEditingSale || paymentMethod === currentPaymentMethod}
+        onClick={() => onEditSalePaymentMethod(saleId, paymentMethod)}
+      >
+        Guardar medio de pago
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-outline-danger"
+        disabled={isEditingSale}
+        onClick={() => onVoidSale(saleId)}
+      >
+        Anular venta
+      </button>
+    </div>
+  );
+}
+
+function renderMovementDetail(item, { isEditingSale, onEditSalePaymentMethod, onVoidSale }) {
   if (!item?.detail) {
     return null;
   }
@@ -16,6 +68,13 @@ function renderMovementDetail(item) {
             </li>
           ))}
         </ul>
+        <SaleAdminControls
+          movementId={item.id}
+          currentPaymentMethod={item.detail.paymentMethod}
+          isEditingSale={isEditingSale}
+          onEditSalePaymentMethod={onEditSalePaymentMethod}
+          onVoidSale={onVoidSale}
+        />
       </div>
     );
   }
@@ -58,7 +117,10 @@ function MovementsPanel({
   movementExpandLabel,
   expandedMovementId,
   onToggleMovementDetail,
-  onExpandMovements
+  onExpandMovements,
+  onEditSalePaymentMethod,
+  onVoidSale,
+  isEditingSale = false
 }) {
   return (
     <article className="panel-block-v2 panel-large-block panel-block-accent-blue">
@@ -106,7 +168,9 @@ function MovementsPanel({
                       </button>
                     </div>
                   </div>
-                  {expandedMovementId === item.id ? renderMovementDetail(item) : null}
+                  {expandedMovementId === item.id
+                    ? renderMovementDetail(item, { isEditingSale, onEditSalePaymentMethod, onVoidSale })
+                    : null}
                 </div>
               );
             })}

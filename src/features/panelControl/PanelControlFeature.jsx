@@ -293,6 +293,39 @@ function PanelControlFeature({ currentUser, onUnauthorized }) {
     }
   }
 
+  async function handleEditSalePaymentMethod(saleId, paymentMethod) {
+    try {
+      await controller.editSalePaymentMethod(saleId, paymentMethod);
+      toast.success('Medio de pago actualizado.', {
+        toastId: `panel-sale-edit-${saleId}`,
+        autoClose: 1800
+      });
+    } catch (error) {
+      toast.error(error?.message || 'No se pudo editar la venta.', {
+        toastId: `panel-sale-edit-error-${saleId}`,
+        autoClose: 2600
+      });
+    }
+  }
+
+  async function handleVoidSale(saleId) {
+    if (!window.confirm('¿Anular esta venta? No se puede deshacer desde acá.')) {
+      return;
+    }
+    try {
+      await controller.voidSale(saleId);
+      toast.success('Venta anulada.', {
+        toastId: `panel-sale-void-${saleId}`,
+        autoClose: 1800
+      });
+    } catch (error) {
+      toast.error(error?.message || 'No se pudo anular la venta.', {
+        toastId: `panel-sale-void-error-${saleId}`,
+        autoClose: 2600
+      });
+    }
+  }
+
   function scrollToSection(sectionKey) {
     if (activeView !== 'dashboard') {
       setActiveView('dashboard');
@@ -342,6 +375,9 @@ function PanelControlFeature({ currentUser, onUnauthorized }) {
         expandedMovementId={controller.expandedMovementId}
         onToggleMovementDetail={controller.toggleMovementDetail}
         onExpandMovements={controller.expandMovements}
+        onEditSalePaymentMethod={handleEditSalePaymentMethod}
+        onVoidSale={handleVoidSale}
+        isEditingSale={controller.isEditingSale}
       />
     );
   }

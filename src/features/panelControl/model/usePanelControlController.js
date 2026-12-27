@@ -3,6 +3,7 @@ import { parsePositiveAmount } from '../../../shared/lib/number';
 import { toUserErrorMessage } from '../../../shared/lib/userErrorMessages';
 import { flushScannerDiagnosticQueue } from '../../scanner/services/scanner.diagnostics';
 import { closeScannerShift, fetchScannerShiftState, openScannerShift, resetScannerShifts } from '../../scanner/services/scanner.shifts.api';
+import { updateScannerSalePaymentMethod, voidScannerSale } from '../../scanner/services/scanner.sales.api';
 import { clearPersistedRecountCounts } from '../../recount/recount.storage';
 import {
   canViewPanelDiagnostics,
@@ -89,6 +90,7 @@ export function usePanelControlController({ currentUser, onUnauthorized }) {
     error: ''
   });
   const [isSavingShift, setIsSavingShift] = useState(false);
+  const [isEditingSale, setIsEditingSale] = useState(false);
   const [streamReconnectTick, setStreamReconnectTick] = useState(0);
   const lastLiveSnapshotKeyRef = useRef('');
   const diagnosticEventsRequestRef = useRef(0);
@@ -419,6 +421,48 @@ export function usePanelControlController({ currentUser, onUnauthorized }) {
       throw new Error(message);
     } finally {
       setIsSavingShift(false);
+    }
+  }
+
+  // Correccion desde Panel de Control cuando una venta quedo mal cargada:
+  // cambiar el medio de pago, o anularla directamente.
+  async function editSalePaymentMethod(saleId, paymentMethod) {
+    if (isEditingSale) {
+      return { ok: false, busy: true };
+    }
+
+    setIsEditingSale(true);
+    try {
+      await updateScannerSalePaymentMethod(saleId, paymentMethod, {
+        token: currentUser?.sessionToken || ''
+      });
+      await loadDashboard({ silent: true });
+      return { ok: true };
+    } catch (error) {
+      const message = toUserErrorMessage(error, { context: 'panel_dashboard' });
+      throw new Error(message);
+    } finally {
+      setIsEditingSale(false);
+    }
+  }
+
+  async function voidSale(saleId) {
+    if (isEditingSale) {
+      return { ok: false, busy: true };
+    }
+
+    setIsEditingSale(true);
+    try {
+      await voidScannerSale(saleId, {
+        token: currentUser?.sessionToken || ''
+      });
+      await loadDashboard({ silent: true });
+      return { ok: true };
+    } catch (error) {
+      const message = toUserErrorMessage(error, { context: 'panel_dashboard' });
+      throw new Error(message);
+    } finally {
+      setIsEditingSale(false);
     }
   }
 
@@ -871,6 +915,9 @@ export function usePanelControlController({ currentUser, onUnauthorized }) {
     openShift,
     closeShift,
     resetTodayShifts,
+    editSalePaymentMethod,
+    voidSale,
+    isEditingSale,
     setDiagnosticFilter,
     toggleMovementDetail,
     expandMovements,
