@@ -434,9 +434,12 @@ export function useScannerController({ currentUser } = {}) {
       window.clearInterval(shiftRefreshIntervalRef.current);
     }
 
+    // 60s en vez de 15s: no hace falta ver el estado del turno tan seguido,
+    // y achica bastante el consumo de datos del backend (Render) con varias
+    // cajas abiertas todo el dia.
     shiftRefreshIntervalRef.current = window.setInterval(() => {
       refreshShiftState({ silent: true }).catch(() => {});
-    }, 15000);
+    }, 60000);
 
     return () => {
       if (shiftRefreshIntervalRef.current) {
