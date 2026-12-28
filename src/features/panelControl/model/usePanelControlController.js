@@ -488,6 +488,13 @@ export function usePanelControlController({ currentUser, onUnauthorized }) {
     let isMounted = true;
     let reconnectTimeout = null;
     let unsubscribe = () => {};
+    // Backoff exponencial para no reconectar cada 2,5s fijo si el stream se
+    // sigue cayendo (eso sumaba un dashboard entero de ~44kb por cada
+    // reconexion, todo el dia): arranca en 2,5s, se duplica hasta un tope de
+    // 30s, y vuelve a 2,5s en cuanto llega un evento real (conexion sana).
+    const SSE_RECONNECT_BASE_MS = 2500;
+    const SSE_RECONNECT_MAX_MS = 30000;
+    let reconnectDelayMs = SSE_RECONNECT_BASE_MS;
 
     function connect() {
       if (!isMounted) {
@@ -504,6 +511,7 @@ export function usePanelControlController({ currentUser, onUnauthorized }) {
           if (!isMounted) {
             return;
           }
+          reconnectDelayMs = SSE_RECONNECT_BASE_MS;
           setDashboard(response?.dashboard || EMPTY_DASHBOARD);
           setDashboardError('');
           loadShiftState({ silent: true }).catch(() => {});
@@ -512,6 +520,7 @@ export function usePanelControlController({ currentUser, onUnauthorized }) {
           if (!isMounted) {
             return;
           }
+          reconnectDelayMs = SSE_RECONNECT_BASE_MS;
           const nextLiveScanner = response?.liveScanner || null;
           const snapshotKey = nextLiveScanner
             ? `${String(nextLiveScanner.updatedAt || '')}::${String(nextLiveScanner.lastScannedAt || '')}`
@@ -550,7 +559,8 @@ export function usePanelControlController({ currentUser, onUnauthorized }) {
           }
           setDashboardError(toUserErrorMessage(error, { context: 'panel_dashboard' }));
           clearTimeout(reconnectTimeout);
-          reconnectTimeout = setTimeout(connect, 2500);
+          reconnectTimeout = setTimeout(connect, reconnectDelayMs);
+          reconnectDelayMs = Math.min(reconnectDelayMs * 2, SSE_RECONNECT_MAX_MS);
         }
       });
     }
