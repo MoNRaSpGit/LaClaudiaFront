@@ -6,10 +6,12 @@ function ScannerQuickAddModal({
   onClose,
   onConfirm,
   onDraftChange,
-  errorMessage = ''
+  errorMessage = '',
+  suggestedName = ''
 }) {
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
+  const [appliedSuggestion, setAppliedSuggestion] = useState('');
   const priceInputRef = useRef(null);
 
   useEffect(() => {
@@ -19,6 +21,7 @@ function ScannerQuickAddModal({
 
     setName('');
     setValue('');
+    setAppliedSuggestion('');
     onDraftChange?.({
       nombre: 'Producto Manual',
       precio_venta_raw: '',
@@ -26,6 +29,20 @@ function ScannerQuickAddModal({
       barcode: String(barcode || '')
     });
   }, [barcode, isOpen, onDraftChange]);
+
+  // La sugerencia llega desde la base general despues de abrir el modal; si
+  // la persona todavia no escribio nada, se prellena el nombre (igual se
+  // puede editar o borrar).
+  useEffect(() => {
+    if (!isOpen || !suggestedName || name.trim()) {
+      return;
+    }
+
+    setName(suggestedName);
+    setAppliedSuggestion(suggestedName);
+    onDraftChange?.({ nombre: suggestedName });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, suggestedName]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -77,12 +94,18 @@ function ScannerQuickAddModal({
               onChange={(event) => {
                 const nextName = event.target.value;
                 setName(nextName);
+                if (nextName !== appliedSuggestion) {
+                  setAppliedSuggestion('');
+                }
                 onDraftChange?.({
                   nombre: String(nextName || '').trim() || 'Producto Manual'
                 });
               }}
               placeholder="Opcional"
             />
+            {appliedSuggestion && name === appliedSuggestion ? (
+              <small className="text-muted">Nombre sugerido, podés cambiarlo</small>
+            ) : null}
           </div>
 
           <div className="mb-3">

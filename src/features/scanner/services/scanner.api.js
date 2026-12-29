@@ -287,6 +287,22 @@ export async function createScannerProduct(payload, { token } = {}) {
   return result;
 }
 
+export async function fetchScannerProductSuggestion(barcode, { token } = {}) {
+  const normalizedBarcode = normalizeBarcodeValue(barcode);
+  if (!normalizedBarcode) {
+    return { name: null };
+  }
+
+  try {
+    return await fetchJson(`${apiUrl}/api/scanner/products/suggest/${encodeURIComponent(normalizedBarcode)}`, {
+      method: 'GET',
+      headers: buildHeaders({ token })
+    });
+  } catch (_error) {
+    return { name: null };
+  }
+}
+
 export async function createScannerSale(payload, { token } = {}) {
   return fetchJson(`${apiUrl}/api/scanner/sales`, {
     method: 'POST',

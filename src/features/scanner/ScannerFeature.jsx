@@ -9,7 +9,7 @@ import ScannerManualModal from './components/ScannerManualModal';
 import ScannerQuickAddModal from './components/ScannerQuickAddModal';
 import ScannerShiftCloseConfirmModal from './components/ScannerShiftCloseConfirmModal';
 import ScannerShiftOpeningCashModal from './components/ScannerShiftOpeningCashModal';
-import { fetchScannerCustomers, publishScannerLiveState } from './services/scanner.api';
+import { fetchScannerCustomers, fetchScannerProductSuggestion, publishScannerLiveState } from './services/scanner.api';
 import {
   approveScannerCartTransfer,
   rejectScannerCartTransfer,
@@ -92,7 +92,8 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
   const [selectedManualProduct, setSelectedManualProduct] = useState(null);
   const [quickAddState, setQuickAddState] = useState({
     isOpen: false,
-    barcode: ''
+    barcode: '',
+    suggestedName: ''
   });
   const [isOpeningShiftCashModalOpen, setIsOpeningShiftCashModalOpen] = useState(false);
   const [openingShiftTarget, setOpeningShiftTarget] = useState('');
@@ -653,7 +654,8 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
   function closeQuickAddModal() {
     setQuickAddState({
       isOpen: false,
-      barcode: ''
+      barcode: '',
+      suggestedName: ''
     });
     actions.setScanBarcode('');
     stopLiveEditor();
@@ -783,8 +785,23 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
     });
     setQuickAddState({
       isOpen: true,
-      barcode
+      barcode,
+      suggestedName: ''
     });
+
+    fetchScannerProductSuggestion(barcode, { token: currentUser?.sessionToken || '' })
+      .then((result) => {
+        const suggestedName = String(result?.name || '').trim();
+        if (!suggestedName) {
+          return;
+        }
+        setQuickAddState((current) => (
+          current.isOpen && current.barcode === barcode
+            ? { ...current, suggestedName }
+            : current
+        ));
+      })
+      .catch(() => {});
   }
 
   const modalErrorMessage = isManualModalOpen ? scannerState.scanError : '';
@@ -1113,6 +1130,7 @@ function ScannerFeature({ currentUser, onUnauthorized }) {
         })}
         onDraftChange={actions.updateLiveEditorDraft}
         errorMessage={quickAddErrorMessage}
+        suggestedName={quickAddState.suggestedName}
       />
 
       {pendingCartTransfers.length > 0 ? (() => {
